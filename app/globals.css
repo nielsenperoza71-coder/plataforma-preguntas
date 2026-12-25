@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+:root {
+  --background: #050b18;
+  --foreground: #f4f6fb;
+  --aura-gold: #d4af37;
+  --aura-gold-light: #f3d27a;
+  --aura-card: rgba(11, 22, 44, 0.78);
+  --aura-border: rgba(212, 175, 55, 0.25);
+}
+
+html,
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  background-image:
+    radial-gradient(circle at 15% 10%, rgba(212, 175, 55, 0.12), transparent 35%),
+    radial-gradient(circle at 85% 90%, rgba(30, 64, 175, 0.22), transparent 40%),
+    linear-gradient(180deg, #050b18 0%, #071124 50%, #040914 100%);
+  background-attachment: fixed;
+  min-height: 100vh;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.aura-card {
+  background: var(--aura-card);
+  border: 1px solid var(--aura-border);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+}
+
+
+.aura-gold-text {
+  background: linear-gradient(135deg, #f3d27a 0%, #d4af37 50%, #b8860b 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.aura-btn-gold {
+  background: linear-gradient(135deg, #e5c158 0%, #c99a2e 100%);
+  color: #050b18;
+  font-weight: 700;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.aura-btn-gold:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
