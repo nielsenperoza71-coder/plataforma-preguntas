@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
+export const dynamic = "force-dynamic";
+
 type WalletRequestItem = {
   id: string;
   type: "deposit" | "withdraw";
@@ -21,6 +23,7 @@ const STATIC_DEPOSIT_ADDRESS =
 export default function WalletPage() {
   const [balance, setBalance] = useState<number>(0);
   const [username, setUsername] = useState<string>("");
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [requests, setRequests] = useState<WalletRequestItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -31,22 +34,42 @@ export default function WalletPage() {
   const [withdrawNote, setWithdrawNote] = useState<string>("");
   const [submittingWithdraw, setSubmittingWithdraw] = useState<boolean>(false);
 
-  // Estado del formulario de depósito manual
   // Estado del formulario de depósito
-const [txHash, setTxHash] = useState("");
+  const [txHash, setTxHash] = useState<string>("");
   const [depositAmount, setDepositAmount] = useState<string>("");
-  const [txReference, setTxReference] = useState<string>("");
   const [submittingDeposit, setSubmittingDeposit] = useState<boolean>(false);
 
-  async function loadWalletData() {
+  function resetWalletState() {
+    setBalance(0);
+    setUsername("");
+    setIsAdmin(false);
+    setRequests([]);
+    setWithdrawAmount("");
+    setDestinationAddress("");
+    setWithdrawNote("");
+    setTxHash("");
+    setDepositAmount("");
+  }
+
+  async function loadWalletData(userIdOverride?: string | null) {
     setLoading(true);
     setMessage(null);
 
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession();
+    let userId = userIdOverride;
+    if (!userId) {
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+      if (sessionError) {
+        resetWalletState();
+        setMessage("No se pudo verificar la sesión actual.");
+        setLoading(false);
+        return;
+      }
+      userId = sessionData.session?.user?.id ?? null;
+    }
 
-    const user = sessionData.session?.user;
-    if (sessionError || !user) {
+    if (!userId) {
+      resetWalletState();
       setMessage(
         "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
       );
@@ -56,21 +79,31 @@ const [txHash, setTxHash] = useState("");
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("username, usdt_balance")
-      .eq("id", user.id)
+      .select("username, usdt_balance, is_admin")
+      .eq("id", userId)
       .maybeSingle();
 
     if (profileError) {
+      setUsername("");
+      setBalance(0);
+      setIsAdmin(false);
       setMessage(`Error cargando perfil: ${profileError.message}`);
     } else if (profile) {
       setUsername(profile.username ?? "");
       setBalance(Number(profile.usdt_balance ?? 0));
+      setIsAdmin(Boolean(profile.is_admin));
+    } else {
+      setUsername("");
+      setBalance(0);
+      setIsAdmin(false);
     }
 
     const { data: reqData, error: reqError } = await supabase
       .from("wallet_requests")
-      .select("id, type, amount, status, tx_reference, destination_address, created_at")
-      .eq("user_id", user.id)
+      .select(
+        "id, type, amount, status, tx_reference, destination_address, created_at"
+      )
+      .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
     if (reqError) {
@@ -84,7 +117,31 @@ const [txHash, setTxHash] = useState("");
   }
 
   useEffect(() => {
+    let active = true;
+
     loadWalletData();
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!active) return;
+        const uid = session?.user?.id ?? null;
+        if (!uid) {
+          resetWalletState();
+          setMessage(
+            "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
+          );
+          setLoading(false);
+          return;
+        }
+        resetWalletState();
+        loadWalletData(uid);
+      }
+    );
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   async function handleWithdrawSubmit(e: React.FormEvent) {
@@ -104,8 +161,8 @@ const [txHash, setTxHash] = useState("");
     setSubmittingWithdraw(true);
     const { error } = await supabase.rpc("request_withdrawal", {
       p_amount: amount,
-      p_destination_address: destinationAddress,
-      p_tx_reference: withdrawNote || null,
+      p_destination_address: destinationAddress.trim(),
+      p_tx_reference: withdrawNote.trim() || null,
     });
 
     if (error) {
@@ -135,6 +192,7 @@ const [txHash, setTxHash] = useState("");
     const { data: sessionData } = await supabase.auth.getSession();
     const userId = sessionData.session?.user?.id;
     if (!userId) {
+      resetWalletState();
       setMessage("Sesión no válida.");
       return;
     }
@@ -145,7 +203,7 @@ const [txHash, setTxHash] = useState("");
       type: "deposit",
       amount,
       status: "pending",
-      tx_reference: txReference.trim() || null,
+      tx_reference: txHash.trim() || null,
       destination_address: STATIC_DEPOSIT_ADDRESS,
     });
 
@@ -154,8 +212,8 @@ const [txHash, setTxHash] = useState("");
     } else {
       setMessage("Depósito registrado como pendiente de aprobación.");
       setDepositAmount("");
-      setTxReference("");
-      await loadWalletData();
+      setTxHash("");
+      await loadWalletData(userId);
     }
     setSubmittingDeposit(false);
   }
@@ -182,12 +240,14 @@ const [txHash, setTxHash] = useState("");
             </h1>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/admin"
-              className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
-            >
-              Panel Admin
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
+              >
+                Panel Admin
+              </Link>
+            )}
             <Link
               href="/"
               className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
@@ -204,7 +264,7 @@ const [txHash, setTxHash] = useState("");
           </div>
           <button
             type="button"
-            onClick={loadWalletData}
+            onClick={() => loadWalletData()}
             className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
           >
             Actualizar
@@ -275,71 +335,73 @@ const [txHash, setTxHash] = useState("");
             </button>
           </form>
 
-<form
-  onSubmit={handleDepositSubmit}
-  className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 space-y-3"
->
-  <h2 className="text-base font-semibold">Reportar depósito</h2>
+          <form
+            onSubmit={handleDepositSubmit}
+            className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 space-y-3"
+          >
+            <h2 className="text-base font-semibold">Reportar depósito</h2>
 
-  <div className="rounded bg-neutral-950 border border-neutral-800 p-3 space-y-3">
-    <p className="text-xs text-neutral-400">
-      Dirección estática de recarga (copia o escanea tu QR — solo USDT Ethereum ERC-20)
-    </p>
-    <div className="flex justify-center">
-      <img
-        src="/qr_bnb_usdt.png"
-        alt="QR de recarga USDT Ethereum ERC-20"
-        className="h-44 w-44 rounded bg-white p-2 object-contain"
-      />
-    </div>
-    <div className="flex items-center justify-between gap-2">
-      <code className="text-xs break-all text-neutral-200">
-        {STATIC_DEPOSIT_ADDRESS}
-      </code>
-      <button
-        type="button"
-        onClick={() => navigator.clipboard?.writeText(STATIC_DEPOSIT_ADDRESS)}
-        className="shrink-0 rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-100 hover:bg-neutral-700"
-      >
-        Copiar
-      </button>
-    </div>
-  </div>
+            <div className="rounded bg-neutral-950 border border-neutral-800 p-3 space-y-3">
+              <p className="text-xs text-neutral-400">
+                Dirección estática de recarga (copia o escanea tu QR — solo USDT
+                Ethereum ERC-20)
+              </p>
+              <div className="flex justify-center">
+                <img
+                  src="/qr_bnb_usdt.png"
+                  alt="QR de recarga USDT Ethereum ERC-20"
+                  className="h-44 w-44 rounded bg-white p-2 object-contain"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <code className="text-xs break-all text-neutral-200">
+                  {STATIC_DEPOSIT_ADDRESS}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="shrink-0 rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-100 hover:bg-neutral-700"
+                >
+                  Copiar
+                </button>
+              </div>
+            </div>
 
-  <div className="space-y-1">
-    <label className="text-xs text-neutral-400">Monto (USDT)</label>
-    <input
-      type="number"
-      step="0.01"
-      min="0.01"
-      value={depositAmount}
-      onChange={(e) => setDepositAmount(e.target.value)}
-      placeholder="Ej. 4.00"
-      required
-      className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
-    />
-  </div>
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">Monto (USDT)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={depositAmount}
+                onChange={(e) => setDepositAmount(e.target.value)}
+                placeholder="Ej. 4.00"
+                required
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
+              />
+            </div>
 
-  <div className="space-y-1">
-    <label className="text-xs text-neutral-400">
-      Hash / referencia de transacción (opcional)
-    </label>
-    <input
-      type="text"
-      value={txHash}
-      onChange={(e) => setTxHash(e.target.value)}
-      placeholder="Ej. PRUEBA-ERC20-001"
-      className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
-    />
-  </div>
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">
+                Hash / referencia de transacción (opcional)
+              </label>
+              <input
+                type="text"
+                value={txHash}
+                onChange={(e) => setTxHash(e.target.value)}
+                placeholder="Ej. PRUEBA-ERC20-001"
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
+              />
+            </div>
 
-  <button
-    type="submit"
-    className="w-full rounded bg-emerald-600 py-2 text-sm font-medium text-white hover:bg-emerald-500"
-  >
-    Reportar depósito
-  </button>
-</form>
+            <button
+              type="submit"
+              disabled={submittingDeposit}
+              className="w-full rounded bg-emerald-600 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {submittingDeposit ? "Registrando..." : "Reportar depósito"}
+            </button>
+          </form>
         </div>
 
         <section className="space-y-3">

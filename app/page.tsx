@@ -1,515 +1,446 @@
-'use client';
+"use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { supabase } from '@/lib/supabase';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
 
-type ProfileRow = {
+export const dynamic = "force-dynamic";
+
+type WalletRequestItem = {
   id: string;
-  username: string | null;
-  referral_code: string | null;
-  referred_by: string | null;
-  usdt_balance: number | string | null;
-  wallet_address: string | null;
-  is_admin: boolean | null;
+  type: "deposit" | "withdraw";
+  amount: number;
+  status: string;
+  tx_reference: string | null;
+  destination_address: string | null;
+  created_at: string;
 };
 
-type DailyQuestion = {
-  id: string | number;
-  question: string;
-  options: string[] | string;
-  correct_index?: number;
-};
+const STATIC_DEPOSIT_ADDRESS =
+  process.env.NEXT_PUBLIC_USDT_WALLET_ADDRESS ||
+  "0xA745643ac4AA045103641197D4FEb66B894d74129";
 
-function parseOptions(raw: string[] | string): string[] {
-  if (Array.isArray(raw)) return raw;
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
+export default function WalletPage() {
+  const [balance, setBalance] = useState<number>(0);
+  const [username, setUsername] = useState<string>("");
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [requests, setRequests] = useState<WalletRequestItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Estado del formulario de retiro
+  const [withdrawAmount, setWithdrawAmount] = useState<string>("");
+  const [destinationAddress, setDestinationAddress] = useState<string>("");
+  const [withdrawNote, setWithdrawNote] = useState<string>("");
+  const [submittingWithdraw, setSubmittingWithdraw] = useState<boolean>(false);
+
+  // Estado del formulario de depósito
+  const [txHash, setTxHash] = useState<string>("");
+  const [depositAmount, setDepositAmount] = useState<string>("");
+  const [submittingDeposit, setSubmittingDeposit] = useState<boolean>(false);
+
+  function resetWalletState() {
+    setBalance(0);
+    setUsername("");
+    setIsAdmin(false);
+    setRequests([]);
+    setWithdrawAmount("");
+    setDestinationAddress("");
+    setWithdrawNote("");
+    setTxHash("");
+    setDepositAmount("");
   }
-}
 
-function getTodayKey(): string {
-  if (typeof window === 'undefined') return '';
-  return new Date().toISOString().slice(0, 10);
-}
+  async function loadWalletData(userIdOverride?: string | null) {
+    setLoading(true);
+    setMessage(null);
 
-export default function AuraHomePage() {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [usernameInput, setUsernameInput] = useState('');
-  const [referralInput, setReferralInput] = useState('');
-
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<ProfileRow | null>(null);
-  const [questions, setQuestions] = useState<DailyQuestion[]>([]);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [alreadySubmittedToday, setAlreadySubmittedToday] = useState(false);
-
-  const [loadingAuth, setLoadingAuth] = useState(true);
-  const [submittingAuth, setSubmittingAuth] = useState(false);
-  const [submittingQuiz, setSubmittingQuiz] = useState(false);
-  const [copiedRef, setCopiedRef] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-const [todayKey, setTodayKey] = useState<string>('');
-
-useEffect(() => {
-  setTodayKey(new Date().toISOString().slice(0, 10));
-}, []);
-  const formattedBalance = useMemo(() => {
-    const num = Number(profile?.usdt_balance ?? 0);
-    return Number.isFinite(num) ? num.toFixed(2) : '0.00';
-  }, [profile?.usdt_balance]);
-
-  async function loadUserData(userId: string) {
-    const { data: prof, error: profErr } = await supabase
-      .from('profiles')
-      .select('id, username, referral_code, referred_by, usdt_balance, wallet_address, is_admin')
-      .eq('id', userId)
-      .single();
-
-    if (!profErr && prof) {
-      setProfile(prof as ProfileRow);
+    let userId = userIdOverride;
+    if (!userId) {
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+      if (sessionError) {
+        resetWalletState();
+        setMessage("No se pudo verificar la sesión actual.");
+        setLoading(false);
+        return;
+      }
+      userId = sessionData.session?.user?.id ?? null;
     }
 
-    const { data: subRows } = await supabase
-      .from('daily_submissions')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('submitted_date', todayKey)
-      .limit(1);
-
-    const submitted = Array.isArray(subRows) && subRows.length > 0;
-    setAlreadySubmittedToday(submitted);
-
-    const { data: qs } = await supabase
-      .from('daily_questions')
-      .select('id, question, options')
-      .limit(10);
-
-    if (Array.isArray(qs)) {
-      setQuestions(qs as DailyQuestion[]);
+    if (!userId) {
+      resetWalletState();
+      setMessage(
+        "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
+      );
+      setLoading(false);
+      return;
     }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("username, usdt_balance, is_admin")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (profileError) {
+      setUsername("");
+      setBalance(0);
+      setIsAdmin(false);
+      setMessage(`Error cargando perfil: ${profileError.message}`);
+    } else if (profile) {
+      setUsername(profile.username ?? "");
+      setBalance(Number(profile.usdt_balance ?? 0));
+      setIsAdmin(Boolean(profile.is_admin));
+    } else {
+      setUsername("");
+      setBalance(0);
+      setIsAdmin(false);
+    }
+
+    const { data: reqData, error: reqError } = await supabase
+      .from("wallet_requests")
+      .select(
+        "id, type, amount, status, tx_reference, destination_address, created_at"
+      )
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (reqError) {
+      setMessage(`Error cargando movimientos: ${reqError.message}`);
+      setRequests([]);
+    } else {
+      setRequests((reqData as WalletRequestItem[]) ?? []);
+    }
+
+    setLoading(false);
   }
 
   useEffect(() => {
     let active = true;
 
-    async function init() {
-      const { data } = await supabase.auth.getSession();
-      const uid = data.session?.user?.id ?? null;
-      if (!active) return;
+    loadWalletData();
 
-      setSessionUserId(uid);
-      if (uid) {
-        await loadUserData(uid);
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!active) return;
+        const uid = session?.user?.id ?? null;
+        if (!uid) {
+          resetWalletState();
+          setMessage(
+            "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
+          );
+          setLoading(false);
+          return;
+        }
+        resetWalletState();
+        loadWalletData(uid);
       }
-      setLoadingAuth(false);
-    }
-
-    init();
-
-    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      const uid = session?.user?.id ?? null;
-      setSessionUserId(uid);
-      if (uid) {
-        await loadUserData(uid);
-      } else {
-        setProfile(null);
-        setQuestions([]);
-        setAnswers({});
-        setAlreadySubmittedToday(false);
-      }
-    });
+    );
 
     return () => {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [todayKey]);
+  }, []);
 
-  async function handleAuthSubmit(e: React.FormEvent) {
+  async function handleWithdrawSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setBanner(null);
-    setSubmittingAuth(true);
+    setMessage(null);
 
+    const amount = Number(withdrawAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setMessage("Ingresa un monto de retiro válido mayor a 0.");
+      return;
+    }
+    if (amount > balance) {
+      setMessage("El monto supera tu saldo disponible.");
+      return;
+    }
+
+    setSubmittingWithdraw(true);
+    const { error } = await supabase.rpc("request_withdrawal", {
+      p_amount: amount,
+      p_destination_address: destinationAddress.trim(),
+      p_tx_reference: withdrawNote.trim() || null,
+    });
+
+    if (error) {
+      setMessage(`Error al solicitar retiro: ${error.message}`);
+    } else {
+      setMessage(
+        "Solicitud de retiro enviada. El saldo se reservó y quedó pendiente de revisión."
+      );
+      setWithdrawAmount("");
+      setDestinationAddress("");
+      setWithdrawNote("");
+      await loadWalletData();
+    }
+    setSubmittingWithdraw(false);
+  }
+
+  async function handleDepositSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage(null);
+
+    const amount = Number(depositAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setMessage("Ingresa un monto de depósito válido mayor a 0.");
+      return;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData.session?.user?.id;
+    if (!userId) {
+      resetWalletState();
+      setMessage("Sesión no válida.");
+      return;
+    }
+
+    setSubmittingDeposit(true);
+    const { error } = await supabase.from("wallet_requests").insert({
+      user_id: userId,
+      type: "deposit",
+      amount,
+      status: "pending",
+      tx_reference: txHash.trim() || null,
+      destination_address: STATIC_DEPOSIT_ADDRESS,
+    });
+
+    if (error) {
+      setMessage(`Error al registrar depósito: ${error.message}`);
+    } else {
+      setMessage("Depósito registrado como pendiente de aprobación.");
+      setDepositAmount("");
+      setTxHash("");
+      await loadWalletData(userId);
+    }
+    setSubmittingDeposit(false);
+  }
+
+  async function handleCopyAddress() {
     try {
-      if (authMode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
-        if (error) throw error;
-
-        if (data.user) {
-          const cleanUsername = usernameInput.trim() || email.split('@')[0];
-          const generatedCode = cleanUsername.slice(0, 4).toUpperCase() + Math.floor(100 + Math.random() * 900);
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            username: cleanUsername,
-            referral_code: generatedCode,
-            referred_by: referralInput.trim() || null,
-          });
-        }
-        setBanner({
-          type: 'ok',
-          text: 'Cuenta creada. Revisa tu correo si tienes confirmación activa o inicia sesión.',
-        });
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'No se pudo completar la autenticación.';
-      setBanner({ type: 'err', text: msg });
-    } finally {
-      setSubmittingAuth(false);
+      await navigator.clipboard.writeText(STATIC_DEPOSIT_ADDRESS);
+      setMessage("Dirección de recarga copiada.");
+    } catch {
+      setMessage("No se pudo copiar automáticamente; cópiala de forma manual.");
     }
   }
-
-  async function handleLogout() {
-    setBanner(null);
-    await supabase.auth.signOut();
-  }
-
-  async function handleCopyReferral() {
-    const code = profile?.referral_code ?? '';
-    if (!code) return;
-    await navigator.clipboard.writeText(code);
-    setCopiedRef(true);
-    setTimeout(() => setCopiedRef(false), 1800);
-  }
-
-  async function handleSubmitQuiz(e: React.FormEvent) {
-    e.preventDefault();
-    if (!sessionUserId || alreadySubmittedToday) return;
-
-    setBanner(null);
-    setSubmittingQuiz(true);
-
-    try {
-      const payload = questions.map((q) => ({
-        question_id: q.id,
-        selected_index: answers[String(q.id)] ?? -1,
-      }));
-
-      const { error } = await supabase.rpc('submit_daily_quiz', {
-        p_answers: payload,
-      });
-
-      if (error) throw error;
-
-      setAlreadySubmittedToday(true);
-      await loadUserData(sessionUserId);
-      setBanner({
-        type: 'ok',
-        text: '¡Tanda diaria enviada! Tu saldo USDT se actualizó.',
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'No se pudo enviar la tanda diaria.';
-      setBanner({ type: 'err', text: msg });
-    } finally {
-      setSubmittingQuiz(false);
-    }
-  }
-
-  if (loadingAuth) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4">
-        <div className="aura-card rounded-2xl px-8 py-6 text-center">
-          <img
-            src="/aura-logo.jpg"
-            alt="Aura Daily Trivia"
-            className="w-16 h-16 rounded-xl object-cover mx-auto mb-3 border border-amber-400/40"
-          />
-          <p className="text-sm text-slate-300 tracking-wide">Cargando Aura…</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!sessionUserId) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md aura-card rounded-3xl overflow-hidden">
-          <div className="relative h-52 w-full bg-[#040914] border-b border-amber-400/20">
-            <img
-              src="/aura-logo.jpg"
-              alt="Aura Daily Trivia"
-              className="w-full h-full object-cover object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#050b18] via-transparent to-transparent" />
-          </div>
-
-          <div className="p-6 sm:p-7 space-y-5">
-            <div className="text-center space-y-1">
-              <h1 className="text-2xl font-bold aura-gold-text tracking-tight">Aura Daily Trivia</h1>
-              <p className="text-xs text-slate-400">
-                Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 rounded-xl bg-slate-950/70 p-1 border border-amber-400/15">
-              <button
-                type="button"
-                onClick={() => setAuthMode('login')}
-                className={`py-2 text-xs font-semibold rounded-lg transition ${
-                  authMode === 'login' ? 'aura-btn-gold' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Iniciar sesión
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode('register')}
-                className={`py-2 text-xs font-semibold rounded-lg transition ${
-                  authMode === 'register' ? 'aura-btn-gold' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Crear cuenta
-              </button>
-            </div>
-
-            {banner && (
-              <div
-                className={`rounded-xl px-4 py-3 text-xs border ${
-                  banner.type === 'ok'
-                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
-                    : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
-                }`}
-              >
-                {banner.text}
-              </div>
-            )}
-
-            <form onSubmit={handleAuthSubmit} className="space-y-3.5">
-              {authMode === 'register' && (
-                <>
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Usuario</label>
-                    <input
-                      type="text"
-                      required
-                      value={usernameInput}
-                      onChange={(e) => setUsernameInput(e.target.value)}
-                      placeholder="tu_usuario"
-                      className="w-full rounded-xl bg-slate-950/80 border border-amber-400/20 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Código de referido (opcional)</label>
-                    <input
-                      type="text"
-                      value={referralInput}
-                      onChange={(e) => setReferralInput(e.target.value)}
-                      placeholder="Ej. 123"
-                      className="w-full rounded-xl bg-slate-950/80 border border-amber-400/20 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
-                    />
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">Correo electrónico</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="correo@ejemplo.com"
-                  className="w-full rounded-xl bg-slate-950/80 border border-amber-400/20 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-300 mb-1">Contraseña</label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl bg-slate-950/80 border border-amber-400/20 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-400"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submittingAuth}
-                className="w-full rounded-xl py-2.5 text-sm aura-btn-gold disabled:opacity-60"
-              >
-                {submittingAuth
-                  ? 'Procesando…'
-                  : authMode === 'login'
-                    ? 'Entrar a Aura'
-                    : 'Registrarme'}
-              </button>
-            </form>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  const displayName = profile?.username || email || 'Usuario';
 
   return (
-    <main className="min-h-screen px-4 py-6 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-6">
-        {/* Cabecera */}
-        <header className="aura-card rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <img
-              src="/aura-logo.jpg"
-              alt="Aura"
-              className="w-12 h-12 rounded-xl object-cover border border-amber-400/40 shrink-0"
-            />
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-amber-300/80">Aura</p>
-              <h1 className="text-lg sm:text-xl font-bold text-white">Hola, {displayName}</h1>
-            </div>
+    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-6">
+      <div className="max-w-4xl mx-auto space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4">
+          <div>
+            <p className="text-xs uppercase tracking-widest text-neutral-400">
+              Aura Wallet
+            </p>
+            <h1 className="text-2xl font-semibold">
+              Cartera USDT {username ? `— ${username}` : ""}
+            </h1>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/wallet"
-              className="px-4 py-2 rounded-xl text-xs sm:text-sm aura-btn-gold"
-            >
-              Cartera USDT
-            </Link>
-            {profile?.is_admin && (
+          <div className="flex items-center gap-2">
+            {isAdmin && (
               <Link
                 href="/admin"
-                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-amber-400/40 text-amber-200 hover:bg-amber-400/10 transition"
+                className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
               >
                 Panel Admin
               </Link>
             )}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3.5 py-2 rounded-xl text-xs sm:text-sm bg-slate-900/90 border border-slate-700 text-slate-200 hover:bg-slate-800 transition"
+            <Link
+              href="/"
+              className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
             >
-              Cerrar sesión
-            </button>
+              Volver al inicio
+            </Link>
           </div>
         </header>
 
-        {/* Tarjetas resumen */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="aura-card rounded-2xl p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-slate-400">Saldo disponible (USDT)</p>
-              <p className="text-3xl font-extrabold aura-gold-text mt-1">{formattedBalance} USDT</p>
-              <p className="text-[11px] text-slate-400 mt-1">Red activa: Ethereum ERC-20</p>
-            </div>
-            <Link
-              href="/wallet"
-              className="text-xs font-semibold text-amber-300 hover:underline"
-            >
-              Gestionar →
-            </Link>
+        <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-neutral-400">Saldo disponible</p>
+            <p className="text-3xl font-bold">{balance.toFixed(2)} USDT</p>
           </div>
-
-          <div className="aura-card rounded-2xl p-5 flex items-center justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-slate-400">Tu código de referido</p>
-              <p className="text-2xl font-bold text-white tracking-widest mt-1">
-                {profile?.referral_code || '—'}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-1">Compártelo para invitar nuevos usuarios</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleCopyReferral}
-              className="px-4 py-2 rounded-xl text-xs font-semibold border border-amber-400/40 text-amber-200 hover:bg-amber-400/10 transition shrink-0"
-            >
-              {copiedRef ? 'Copiado' : 'Copiar'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => loadWalletData()}
+            className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
+          >
+            Actualizar
+          </button>
         </section>
 
-        {banner && (
-          <div
-            className={`rounded-2xl px-5 py-3.5 text-sm border ${
-              banner.type === 'ok'
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
-                : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
-            }`}
-          >
-            {banner.text}
-          </div>
+        {message && (
+          <p className="text-sm rounded border border-neutral-700 bg-neutral-900 px-3 py-2">
+            {message}
+          </p>
         )}
 
-        {/* Preguntas diarias */}
-        <section className="aura-card rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/15 pb-4">
-            <div>
-              <h2 className="text-lg font-bold text-white">
-                Preguntas diarias ({questions.length || 10})
-              </h2>
-              <p className="text-xs text-slate-400">
-                Completa tu tanda del día para acreditar tu recompensa en USDT.
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <form
+            onSubmit={handleWithdrawSubmit}
+            className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 space-y-3"
+          >
+            <h2 className="text-base font-semibold">Solicitar retiro</h2>
+
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">Monto (USDT)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={balance}
+                value={withdrawAmount}
+                onChange={(e) => setWithdrawAmount(e.target.value)}
+                placeholder="Ej. 5.00"
+                required
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">
+                Dirección de destino
+              </label>
+              <input
+                type="text"
+                value={destinationAddress}
+                onChange={(e) => setDestinationAddress(e.target.value)}
+                placeholder="Pega la dirección de cartera"
+                required
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">
+                Nota o referencia (opcional)
+              </label>
+              <input
+                type="text"
+                value={withdrawNote}
+                onChange={(e) => setWithdrawNote(e.target.value)}
+                placeholder="Ej. Red TRC20 / BEP20"
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingWithdraw || balance <= 0}
+              className="w-full px-4 py-2 rounded bg-amber-600 hover:bg-amber-500 text-sm font-medium disabled:opacity-50"
+            >
+              {submittingWithdraw ? "Enviando..." : "Enviar retiro"}
+            </button>
+          </form>
+
+          <form
+            onSubmit={handleDepositSubmit}
+            className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 space-y-3"
+          >
+            <h2 className="text-base font-semibold">Reportar depósito</h2>
+
+            <div className="rounded bg-neutral-950 border border-neutral-800 p-3 space-y-3">
+              <p className="text-xs text-neutral-400">
+                Dirección estática de recarga (copia o escanea tu QR — solo USDT
+                Ethereum ERC-20)
               </p>
+              <div className="flex justify-center">
+                <img
+                  src="/qr_bnb_usdt.png"
+                  alt="QR de recarga USDT Ethereum ERC-20"
+                  className="h-44 w-44 rounded bg-white p-2 object-contain"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <code className="text-xs break-all text-neutral-200">
+                  {STATIC_DEPOSIT_ADDRESS}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="shrink-0 rounded bg-neutral-800 px-2.5 py-1 text-xs text-neutral-100 hover:bg-neutral-700"
+                >
+                  Copiar
+                </button>
+              </div>
             </div>
-            <span className="text-xs px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-200">
-              {alreadySubmittedToday ? 'Completada hoy' : 'Disponible'}
-            </span>
-          </div>
 
-          {alreadySubmittedToday ? (
-            <div className="rounded-2xl bg-emerald-950/40 border border-emerald-500/30 p-5 text-emerald-200 text-sm">
-              Ya completaste las 10 preguntas de hoy. Vuelve mañana.
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">Monto (USDT)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={depositAmount}
+                onChange={(e) => setDepositAmount(e.target.value)}
+                placeholder="Ej. 4.00"
+                required
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
+              />
             </div>
-          ) : questions.length === 0 ? (
-            <p className="text-sm text-slate-400">No hay preguntas disponibles en este momento.</p>
+
+            <div className="space-y-1">
+              <label className="text-xs text-neutral-400">
+                Hash / referencia de transacción (opcional)
+              </label>
+              <input
+                type="text"
+                value={txHash}
+                onChange={(e) => setTxHash(e.target.value)}
+                placeholder="Ej. PRUEBA-ERC20-001"
+                className="w-full rounded bg-neutral-950 border border-neutral-700 px-3 py-2 text-sm text-neutral-100"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingDeposit}
+              className="w-full rounded bg-emerald-600 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {submittingDeposit ? "Registrando..." : "Reportar depósito"}
+            </button>
+          </form>
+        </div>
+
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold">Historial de solicitudes</h2>
+          {loading ? (
+            <p className="text-sm text-neutral-400">Cargando movimientos...</p>
+          ) : requests.length === 0 ? (
+            <p className="text-sm text-neutral-400">
+              Aún no tienes solicitudes registradas.
+            </p>
           ) : (
-            <form onSubmit={handleSubmitQuiz} className="space-y-5">
-              {questions.map((q, idx) => {
-                const opts = parseOptions(q.options);
-                const key = String(q.id);
-                const selected = answers[key];
-
-                return (
-                  <div
-                    key={key}
-                    className="rounded-2xl bg-slate-950/65 border border-slate-800 p-4 space-y-3"
-                  >
-                    <p className="text-sm font-semibold text-white">
-                      {idx + 1}. {q.question}
+            <div className="space-y-2">
+              {requests.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-neutral-800 bg-neutral-900 p-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {item.type === "deposit" ? "Depósito" : "Retiro"} —{" "}
+                      {Number(item.amount).toFixed(2)} USDT
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {opts.map((opt, optIdx) => {
-                        const active = selected === optIdx;
-                        return (
-                          <button
-                            key={optIdx}
-                            type="button"
-                            onClick={() => setAnswers((prev) => ({ ...prev, [key]: optIdx }))}
-                            className={`text-left px-3.5 py-2.5 rounded-xl text-xs sm:text-sm border transition ${
-                              active
-                                ? 'bg-amber-400/20 border-amber-400 text-amber-100 font-semibold'
-                                : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-amber-400/40'
-                            }`}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {item.destination_address && (
+                      <p className="text-xs text-neutral-400 break-all">
+                        Dirección: {item.destination_address}
+                      </p>
+                    )}
+                    {item.tx_reference && (
+                      <p className="text-xs text-neutral-400">
+                        Ref: {item.tx_reference}
+                      </p>
+                    )}
                   </div>
-                );
-              })}
-
-              <button
-                type="submit"
-                disabled={submittingQuiz || Object.keys(answers).length < questions.length}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl text-sm aura-btn-gold disabled:opacity-50"
-              >
-                {submittingQuiz ? 'Enviando tanda…' : 'Enviar tanda diaria'}
-              </button>
-            </form>
+                  <span className="text-xs uppercase px-2.5 py-1 rounded bg-neutral-800">
+                    {item.status}
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
         </section>
       </div>
