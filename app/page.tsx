@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
@@ -28,47 +28,40 @@ export default function WalletPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [message, setMessage] = useState<string | null>(null);
 
-  // Estado del formulario de retiro
   const [withdrawAmount, setWithdrawAmount] = useState<string>("");
   const [destinationAddress, setDestinationAddress] = useState<string>("");
   const [withdrawNote, setWithdrawNote] = useState<string>("");
   const [submittingWithdraw, setSubmittingWithdraw] = useState<boolean>(false);
 
-  // Estado del formulario de depósito
   const [txHash, setTxHash] = useState<string>("");
   const [depositAmount, setDepositAmount] = useState<string>("");
   const [submittingDeposit, setSubmittingDeposit] = useState<boolean>(false);
+
+  const fetchSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(null);
 
   function resetWalletState() {
     setBalance(0);
     setUsername("");
     setIsAdmin(false);
     setRequests([]);
-    setWithdrawAmount("");
-    setDestinationAddress("");
-    setWithdrawNote("");
-    setTxHash("");
-    setDepositAmount("");
   }
 
   async function loadWalletData(userIdOverride?: string | null) {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setMessage(null);
 
-    let userId = userIdOverride;
-    if (!userId) {
-      const { data: sessionData, error: sessionError } =
-        await supabase.auth.getSession();
-      if (sessionError) {
-        resetWalletState();
-        setMessage("No se pudo verificar la sesión actual.");
-        setLoading(false);
-        return;
-      }
-      userId = sessionData.session?.user?.id ?? null;
-    }
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
 
-    if (!userId) {
+    if (seq !== fetchSeqRef.current) return;
+
+    const sessionUserId = sessionData.session?.user?.id ?? null;
+    const userId = userIdOverride ?? sessionUserId;
+
+    if (sessionError || !userId || (userIdOverride && sessionUserId !== userIdOverride)) {
+      activeUserIdRef.current = null;
       resetWalletState();
       setMessage(
         "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
@@ -77,25 +70,28 @@ export default function WalletPage() {
       return;
     }
 
+    if (activeUserIdRef.current !== userId) {
+      activeUserIdRef.current = userId;
+      resetWalletState();
+    }
+
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("username, usdt_balance, is_admin")
       .eq("id", userId)
       .maybeSingle();
 
+    if (seq !== fetchSeqRef.current) return;
+
     if (profileError) {
-      setUsername("");
-      setBalance(0);
-      setIsAdmin(false);
+      resetWalletState();
       setMessage(`Error cargando perfil: ${profileError.message}`);
     } else if (profile) {
       setUsername(profile.username ?? "");
       setBalance(Number(profile.usdt_balance ?? 0));
       setIsAdmin(Boolean(profile.is_admin));
     } else {
-      setUsername("");
-      setBalance(0);
-      setIsAdmin(false);
+      resetWalletState();
     }
 
     const { data: reqData, error: reqError } = await supabase
@@ -105,6 +101,8 @@ export default function WalletPage() {
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
+
+    if (seq !== fetchSeqRef.current) return;
 
     if (reqError) {
       setMessage(`Error cargando movimientos: ${reqError.message}`);
@@ -121,22 +119,25 @@ export default function WalletPage() {
 
     loadWalletData();
 
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        if (!active) return;
-        const uid = session?.user?.id ?? null;
-        if (!uid) {
-          resetWalletState();
-          setMessage(
-            "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
-          );
-          setLoading(false);
-          return;
-        }
-        resetWalletState();
-        loadWalletData(uid);
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      const uid = session?.user?.id ?? null;
+
+      fetchSeqRef.current += 1;
+      activeUserIdRef.current = uid;
+      resetWalletState();
+
+      if (!uid || event === "SIGNED_OUT") {
+        setMessage(
+          "No hay sesión activa. Inicia sesión para gestionar tu cartera USDT."
+        );
+        setLoading(false);
+        return;
       }
-    );
+
+      setLoading(true);
+      loadWalletData(uid);
+    });
 
     return () => {
       active = false;
@@ -192,6 +193,7 @@ export default function WalletPage() {
     const { data: sessionData } = await supabase.auth.getSession();
     const userId = sessionData.session?.user?.id;
     if (!userId) {
+      activeUserIdRef.current = null;
       resetWalletState();
       setMessage("Sesión no válida.");
       return;
@@ -260,7 +262,9 @@ export default function WalletPage() {
         <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-5 flex items-center justify-between">
           <div>
             <p className="text-xs text-neutral-400">Saldo disponible</p>
-            <p className="text-3xl font-bold">{balance.toFixed(2)} USDT</p>
+            <p className="text-3xl font-bold">
+              {loading ? "Cargando..." : `${balance.toFixed(2)} USDT`}
+            </p>
           </div>
           <button
             type="button"
