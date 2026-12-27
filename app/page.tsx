@@ -250,12 +250,15 @@ export default function WalletPage() {
                 Panel Admin
               </Link>
             )}
-            <Link
-              href="/"
+            <button
+              type="button"
+              onClick={() => {
+                window.location.assign("/");
+              }}
               className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
             >
               Volver al inicio
-            </Link>
+            </button>
           </div>
         </header>
 
