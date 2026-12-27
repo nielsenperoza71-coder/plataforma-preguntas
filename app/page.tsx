@@ -96,11 +96,11 @@ export default function HomePage() {
       <div className="w-full max-w-md rounded-2xl border border-amber-500/25 bg-gradient-to-b from-[#0b1633] via-[#091229] to-[#060c1b] p-6 sm:p-8 shadow-2xl space-y-6">
         <header className="flex flex-col items-center text-center space-y-3">
           <div className="w-44 sm:w-52 rounded-xl overflow-hidden border border-amber-400/25 bg-[#050b18] p-2">
-            <img
-              src="/aura-logo.png"
-              alt="Aura Daily Trivia"
-              className="w-full h-auto object-contain"
-            />
+<img
+  src="/Aura-logo.jpg"
+  alt="Aura Daily Trivia"
+  className="w-full h-auto object-contain"
+/>
           </div>
 
           <div className="space-y-1">
