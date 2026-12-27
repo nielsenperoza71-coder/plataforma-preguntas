@@ -3,14 +3,19 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
+type AuthMode = "login" | "signup";
+
 export default function HomePage() {
+  const [mode, setMode] = useState<AuthMode>("login");
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -36,25 +41,44 @@ export default function HomePage() {
     };
   }, []);
 
-  const handleSignIn = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setMessage(null);
     setSubmitting(true);
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+    const cleanEmail = email.trim();
+
+    if (mode === "login") {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+
+      setSubmitting(false);
+
+      if (signInError) {
+        setError(signInError.message);
+        return;
+      }
+
+      setMessage("Sesión iniciada correctamente.");
+      return;
+    }
+
+    const { error: signUpError } = await supabase.auth.signUp({
+      email: cleanEmail,
       password,
     });
 
     setSubmitting(false);
 
-    if (signInError) {
-      setError(signInError.message);
+    if (signUpError) {
+      setError(signUpError.message);
       return;
     }
 
-    setMessage("Sesión iniciada correctamente.");
+    setMessage("Cuenta creada. Revisa tu correo para confirmar si es necesario.");
   };
 
   const handleSignOut = async () => {
@@ -68,86 +92,150 @@ export default function HomePage() {
   };
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-white flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 space-y-6">
-        <header className="space-y-1 text-center">
-          <p className="text-xs uppercase tracking-widest text-neutral-400">Aura</p>
-          <h1 className="text-2xl font-bold">Inicio</h1>
+    <main className="min-h-screen bg-[#060d1f] text-white flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md rounded-2xl border border-amber-500/25 bg-gradient-to-b from-[#0b1633] via-[#091229] to-[#060c1b] p-6 sm:p-8 shadow-2xl space-y-6">
+        <header className="flex flex-col items-center text-center space-y-3">
+          <div className="w-44 sm:w-52 rounded-xl overflow-hidden border border-amber-400/25 bg-[#050b18] p-2">
+            <img
+              src="/aura-logo.png"
+              alt="Aura Daily Trivia"
+              className="w-full h-auto object-contain"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight text-amber-100">
+              Aura Daily Trivia
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
+            </p>
+          </div>
         </header>
 
         {loading ? (
-          <p className="text-center text-sm text-neutral-400">Cargando sesión...</p>
+          <div className="rounded-xl border border-slate-800 bg-[#071024] py-8 text-center text-sm text-slate-400">
+            Cargando sesión...
+          </div>
         ) : userEmail ? (
           <div className="space-y-4">
-            <div className="rounded-lg border border-neutral-800 bg-neutral-950 p-4 text-sm">
-              <p className="text-neutral-400">Sesión activa</p>
-              <p className="font-medium break-all">{userEmail}</p>
+            <div className="rounded-xl border border-amber-500/25 bg-[#071024] p-4 space-y-1">
+              <p className="text-xs uppercase tracking-wider text-amber-300/80">
+                Sesión activa
+              </p>
+              <p className="text-sm font-medium text-white break-all">{userEmail}</p>
             </div>
 
             <div className="flex flex-col gap-3">
               <button
                 type="button"
                 onClick={() => window.location.assign("/wallet")}
-                className="w-full rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold py-2 text-sm transition-colors"
+                className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-bold py-2.5 text-sm transition-all cursor-pointer"
               >
-                Ir a Cartera USDT (/wallet)
+                Entrar a Aura / Cartera USDT
               </button>
 
               <button
                 type="button"
                 onClick={handleSignOut}
                 disabled={submitting}
-                className="w-full rounded bg-neutral-800 hover:bg-neutral-700 text-white py-2 text-sm transition-colors disabled:opacity-50"
+                className="w-full rounded-xl border border-slate-700 bg-[#0b1736] hover:bg-[#12234f] text-slate-100 font-medium py-2.5 text-sm transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? "Cerrando sesión..." : "Cerrar sesión"}
               </button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSignIn} className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-xs text-neutral-400">Correo electrónico</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@correo.com"
-                className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-amber-500"
-              />
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 rounded-xl border border-slate-800 bg-[#060e21] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                  setMessage(null);
+                }}
+                className={`rounded-lg py-2 text-sm font-semibold transition-all cursor-pointer ${
+                  mode === "login"
+                    ? "bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("signup");
+                  setError(null);
+                  setMessage(null);
+                }}
+                className={`rounded-lg py-2 text-sm font-semibold transition-all cursor-pointer ${
+                  mode === "signup"
+                    ? "bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Crear cuenta
+              </button>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs text-neutral-400">Contraseña</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-amber-500"
-              />
-            </div>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-300">
+                  Correo electrónico
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="correo@ejemplo.com"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#060e21] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-400"
+                />
+              </div>
 
-            {error && <p className="text-xs text-red-400">{error}</p>}
-            {message && <p className="text-xs text-emerald-400">{message}</p>}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-300">
+                  Contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#060e21] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-400"
+                />
+              </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold py-2 text-sm transition-colors disabled:opacity-50"
-            >
-              {submitting ? "Ingresando..." : "Iniciar sesión"}
-            </button>
+              {error && (
+                <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-300">
+                  {error}
+                </p>
+              )}
 
-            <button
-              type="button"
-              onClick={() => window.location.assign("/wallet")}
-              className="w-full rounded bg-neutral-800 hover:bg-neutral-700 text-white py-2 text-sm transition-colors"
-            >
-              Ver Cartera (/wallet)
-            </button>
-          </form>
+              {message && (
+                <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-300">
+                  {message}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-bold py-2.5 text-sm transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {submitting
+                  ? mode === "login"
+                    ? "Entrando..."
+                    : "Creando cuenta..."
+                  : mode === "login"
+                    ? "Entrar a Aura"
+                    : "Crear cuenta en Aura"}
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </main>
