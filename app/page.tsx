@@ -53,7 +53,7 @@ export default function HomePage() {
       const { data: profile } = await supabase
         .from("profiles")
         .select("is_admin")
-        .eq("id", uid)
+        .eq("user_id", uid)
         .maybeSingle();
 
 setIsAdmin(
@@ -99,39 +99,32 @@ setIsAdmin(
       }));
       setQuestions(normalized);
 
-      const { data: answersData } = await supabase
-        .from("user_answers")
-        .select("*")
-        .eq("user_id", uid);
+const { data: answersData, error: answersError } = await supabase
+  .from("user_answers")
+  .select("*")
+  .eq("user_id", uid)
+  .eq("answer_date", today);
 
-      const todayAnswers = (answersData ?? []).filter((r: any) => {
-        const d = String(r.answer_date ?? r.created_at ?? "").slice(0, 10);
-        return !d || d === today;
-      });
-
-      if (todayAnswers.length > 0) {
-        const ids = todayAnswers.map((r: any) => String(r.question_id));
-        const correct = todayAnswers.filter((r: any) => Boolean(r.is_correct)).length;
-        const totalReward = todayAnswers.reduce(
-          (acc: number, r: any) => acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
-          0
-        );
-        setAnsweredIds(ids);
-        setCorrectCount(correct);
-        setEarnedUsdt(Number(totalReward.toFixed(4)));
-        const nextIdx = normalized.findIndex((q) => !ids.includes(q.id));
-        setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
-      } else {
-        setAnsweredIds([]);
-        setCorrectCount(0);
-        setEarnedUsdt(0);
-        setCurrentIndex(0);
-      }
-    } finally {
-      setLoadingTrivia(false);
-    }
-  };
-
+if (answersError) {
+  console.error("Error cargando user_answers:", answersError);
+  setAnsweredIds([]);
+  setCorrectCount(0);
+  setEarnedUsdt(0);
+} else {
+  const rows = answersData ?? [];
+  setAnsweredIds(rows.map((r) => r.question_id));
+  setCorrectCount(rows.filter((r) => r.is_correct).length);
+  setEarnedUsdt(
+    Number(rows.reduce((acc, r) => acc + Number(r.reward_earned ?? 0), 0).toFixed(4))
+  );
+}
+} catch (err: any) {
+   console.error("Error en loadTrivia:", err);
+   setError(err?.message ?? "No se pudieron cargar las preguntas.");
+ } finally {
+   setLoadingTrivia(false);
+ }
+};
   useEffect(() => {
     let mounted = true;
     const init = async () => {
@@ -154,6 +147,7 @@ setIsAdmin(
       setLoading(false);
       if (uid) await loadTrivia(uid, mail);
       else {
+        
         setQuestions([]);
         setAnsweredIds([]);
         setCorrectCount(0);
