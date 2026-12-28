@@ -191,79 +191,64 @@ setIsAdmin(
   };
 
 const handleAnswerQuestion = async () => {
-  if (!userId || selectedOption === null) return;
-  const q = questions[currentIndex];
-  if (!q || answeredIds.includes(q.id)) return;
+    if (!userId || selectedOption === null) return;
+    const q = questions[currentIndex];
+    if (!q || answeredIds.includes(q.id)) return;
 
-  setSavingAnswer(true);
-  setError(null);
-  setMessage(null);
+    setSavingAnswer(true);
+    setError(null);
+    setMessage(null);
 
-  // 1. Leer saldo real desde profiles.usdt_balance
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("usdt_balance")
-    .eq("id", userId)
-    .single();
+    const isCorrect = selectedOption === q.correctIndex;
+    const today = new Date().toISOString().slice(0, 10);
+    const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
 
-  if (profileError) {
-    setError(`No se pudo leer tu saldo: ${profileError.message}`);
-    setSavingAnswer(false);
-    return;
-  }
+    let reward = 0;
 
-  const currentBalance = Number(profile?.usdt_balance ?? 0);
-  const isCorrect = selectedOption === q.correctIndex;
-  const reward = isCorrect ? Number((currentBalance * 0.01).toFixed(4)) : 0;
+    if (isCorrect) {
+      const { data: rpcReward, error: rpcError } = await supabase.rpc(
+        "apply_trivia_reward",
+        { p_user_id: userId, p_rate: 0.01 }
+      );
 
-  const today = new Date().toISOString().slice(0, 10);
-  const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
+      if (rpcError) {
+        setError(`No se pudo acreditar el 1%: ${rpcError.message}`);
+        setSavingAnswer(false);
+        return;
+      }
 
-  // 2. Guardar respuesta
-  const { error: insertError } = await supabase.from("user_answers").insert({
-    user_id: userId,
-    question_id: q.id,
-    selected_option: chosenLetter,
-    is_correct: isCorrect,
-    reward_earned: reward,
-    answer_date: today,
-  });
+      reward = Number(rpcReward ?? 0);
+    }
 
-  if (insertError) {
-    setError(`No se pudo guardar tu respuesta: ${insertError.message}`);
-    setSavingAnswer(false);
-    return;
-  }
+    const { error: insertError } = await supabase.from("user_answers").insert({
+      user_id: userId,
+      question_id: q.id,
+      selected_option: chosenLetter,
+      is_correct: isCorrect,
+      reward_earned: reward,
+      answer_date: today,
+    });
 
-  // 3. Sumar la recompensa al saldo en profiles.usdt_balance
-  if (isCorrect && reward > 0) {
-    const nextBalance = Number((currentBalance + reward).toFixed(4));
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ usdt_balance: nextBalance })
-      .eq("id", userId);
-
-    if (updateError) {
-      setError(`Respuesta guardada, pero no se actualizó el saldo: ${updateError.message}`);
+    if (insertError) {
+      setError(`No se pudo guardar tu respuesta: ${insertError.message}`);
       setSavingAnswer(false);
       return;
     }
-  }
 
-  setSavingAnswer(false);
-  setAnsweredIds((prev) => [...prev, q.id]);
+    setSavingAnswer(false);
+    setAnsweredIds((prev) => [...prev, q.id]);
 
-  if (isCorrect) {
-    setCorrectCount((prev) => prev + 1);
-    setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
-    setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
-  } else {
-    setMessage("Respuesta registrada. ¡Sigue con la siguiente!");
-  }
+    if (isCorrect) {
+      setCorrectCount((prev) => prev + 1);
+      setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
+      setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
+    } else {
+      setMessage("Respuesta registrada. ¡Sigue con la siguiente!");
+    }
 
-  setSelectedOption(null);
-  setCurrentIndex((prev) => prev + 1);
-};
+    setSelectedOption(null);
+    setCurrentIndex((prev) => prev + 1);
+  };
   const handleSignOut = async () => {
     setError(null);
     setMessage(null);
