@@ -111,13 +111,25 @@ if (answersError) {
   setCorrectCount(0);
   setEarnedUsdt(0);
 } else {
-  const rows = answersData ?? [];
-  setAnsweredIds(rows.map((r) => r.question_id));
-  setCorrectCount(rows.filter((r) => r.is_correct).length);
-  setEarnedUsdt(
-    Number(rows.reduce((acc, r) => acc + Number(r.reward_earned ?? 0), 0).toFixed(4))
-  );
-}
+      const rows = answersData ?? [];
+      if (rows.length > 0) {
+        const ids = rows.map((r: any) => String(r.question_id));
+        const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
+        const totalReward = rows.reduce(
+          (acc: number, r: any) => acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
+          0
+        );
+
+        setAnsweredIds(ids);
+        setCorrectCount(correct);
+        setEarnedUsdt(Number(totalReward.toFixed(4)));
+      } else {
+        setAnsweredIds([]);
+        setCorrectCount(0);
+        setEarnedUsdt(0);
+        setCurrentIndex(0);
+      }
+    }
 } catch (err: any) {
    console.error("Error en loadTrivia:", err);
    setError(err?.message ?? "No se pudieron cargar las preguntas.");
