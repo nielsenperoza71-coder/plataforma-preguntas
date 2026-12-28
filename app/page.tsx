@@ -52,13 +52,12 @@ export default function HomePage() {
     try {
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role, is_admin")
+        .select("is_admin")
         .eq("id", uid)
         .maybeSingle();
 
-      setIsAdmin(
-        profile?.role === "admin" ||
-          Boolean(profile?.is_admin) ||
+setIsAdmin(
+        Boolean(profile?.is_admin) ||
           userMail === "nielsenperoza71@gmail.com"
       );
 
@@ -200,22 +199,27 @@ const handleAnswerQuestion = async () => {
   setError(null);
   setMessage(null);
 
-  // Consultar el saldo actual en profiles
-  const { data: profile } = await supabase
+  // 1. Leer saldo real desde profiles.usdt_balance
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("balance")
+    .select("usdt_balance")
     .eq("id", userId)
     .single();
 
-  const currentBalance = Number(profile?.balance ?? 0);
+  if (profileError) {
+    setError(`No se pudo leer tu saldo: ${profileError.message}`);
+    setSavingAnswer(false);
+    return;
+  }
 
+  const currentBalance = Number(profile?.usdt_balance ?? 0);
   const isCorrect = selectedOption === q.correctIndex;
-  // Calcular el 1% del saldo actual si acierta
-  const reward = isCorrect ? currentBalance * 0.01 : 0;
+  const reward = isCorrect ? Number((currentBalance * 0.01).toFixed(4)) : 0;
 
   const today = new Date().toISOString().slice(0, 10);
   const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
 
+  // 2. Guardar respuesta
   const { error: insertError } = await supabase.from("user_answers").insert({
     user_id: userId,
     question_id: q.id,
@@ -229,6 +233,21 @@ const handleAnswerQuestion = async () => {
     setError(`No se pudo guardar tu respuesta: ${insertError.message}`);
     setSavingAnswer(false);
     return;
+  }
+
+  // 3. Sumar la recompensa al saldo en profiles.usdt_balance
+  if (isCorrect && reward > 0) {
+    const nextBalance = Number((currentBalance + reward).toFixed(4));
+    const { error: updateError } = await supabase
+      .from("profiles")
+      .update({ usdt_balance: nextBalance })
+      .eq("id", userId);
+
+    if (updateError) {
+      setError(`Respuesta guardada, pero no se actualizó el saldo: ${updateError.message}`);
+      setSavingAnswer(false);
+      return;
+    }
   }
 
   setSavingAnswer(false);
@@ -245,7 +264,6 @@ const handleAnswerQuestion = async () => {
   setSelectedOption(null);
   setCurrentIndex((prev) => prev + 1);
 };
-
   const handleSignOut = async () => {
     setError(null);
     setMessage(null);
