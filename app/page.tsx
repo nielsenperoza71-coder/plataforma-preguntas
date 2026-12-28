@@ -50,11 +50,11 @@ export default function HomePage() {
     setLoadingTrivia(true);
     setError(null);
     try {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("is_admin")
-        .eq("user_id", uid)
-        .maybeSingle();
+const { data: profile } = await supabase
+      .from("profiles")
+      .select("is_admin")
+      .eq("id", uid)
+      .maybeSingle();
 
 setIsAdmin(
         Boolean(profile?.is_admin) ||
