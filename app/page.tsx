@@ -191,41 +191,60 @@ export default function HomePage() {
     );
   };
 
-  const handleAnswerQuestion = async () => {
-    if (!userId || selectedOption === null) return;
-    const q = questions[currentIndex];
-    if (!q || answeredIds.includes(q.id)) return;
-    setSavingAnswer(true);
-    setError(null);
-    setMessage(null);
-    const isCorrect = selectedOption === q.correctIndex;
-    const reward = isCorrect ? q.rewardUsdt : 0;
-    const today = new Date().toISOString().slice(0, 10);
-    const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
-    const { error: insertError } = await supabase.from("user_answers").insert({
-      user_id: userId,
-      question_id: q.id,
-      selected_option: chosenLetter,
-      is_correct: isCorrect,
-      reward_earned: reward,
-      answer_date: today,
-    });
+const handleAnswerQuestion = async () => {
+  if (!userId || selectedOption === null) return;
+  const q = questions[currentIndex];
+  if (!q || answeredIds.includes(q.id)) return;
+
+  setSavingAnswer(true);
+  setError(null);
+  setMessage(null);
+
+  // Consultar el saldo actual en profiles
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("balance")
+    .eq("id", userId)
+    .single();
+
+  const currentBalance = Number(profile?.balance ?? 0);
+
+  const isCorrect = selectedOption === q.correctIndex;
+  // Calcular el 1% del saldo actual si acierta
+  const reward = isCorrect ? currentBalance * 0.01 : 0;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
+
+  const { error: insertError } = await supabase.from("user_answers").insert({
+    user_id: userId,
+    question_id: q.id,
+    selected_option: chosenLetter,
+    is_correct: isCorrect,
+    reward_earned: reward,
+    answer_date: today,
+  });
+
+  if (insertError) {
+    setError(`No se pudo guardar tu respuesta: ${insertError.message}`);
     setSavingAnswer(false);
-    if (insertError) {
-      setError("No se pudo guardar tu respuesta: " + insertError.message);
-      return;
-    }
-    setAnsweredIds((p) => [...p, q.id]);
-    if (isCorrect) {
-      setCorrectCount((p) => p + 1);
-      setEarnedUsdt((p) => Number((p + reward).toFixed(4)));
-      setMessage("¡Respuesta correcta! +" + reward.toFixed(2) + " USDT");
-    } else {
-      setMessage("Respuesta registrada. ¡Sigue con la siguiente!");
-    }
-    setSelectedOption(null);
-    setCurrentIndex((p) => p + 1);
-  };
+    return;
+  }
+
+  setSavingAnswer(false);
+  setAnsweredIds((prev) => [...prev, q.id]);
+
+  if (isCorrect) {
+    setCorrectCount((prev) => prev + 1);
+    setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
+    setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
+  } else {
+    setMessage("Respuesta registrada. ¡Sigue con la siguiente!");
+  }
+
+  setSelectedOption(null);
+  setCurrentIndex((prev) => prev + 1);
+};
 
   const handleSignOut = async () => {
     setError(null);
@@ -371,9 +390,9 @@ export default function HomePage() {
                     <span>
                       Pregunta {currentIndex + 1} de {totalQuestions}
                     </span>
-                    <span className="text-amber-300 font-medium">
-                      +{activeQuestion?.rewardUsdt.toFixed(2) ?? "0.50"} USDT
-                    </span>
+<span className="text-amber-300 font-medium">
+  +1% de tu saldo
+</span>
                   </div>
                   <h2 className="text-base sm:text-lg font-semibold text-white leading-snug">
                     {activeQuestion?.question}
