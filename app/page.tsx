@@ -106,27 +106,29 @@ export default function HomePage() {
         setCurrentIndex(0);
       } else {
         const rows = answersData ?? [];
-        if (rows.length > 0) {
-          const ids = rows.map((r: any) => String(r.question_id));
-          const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
-          const totalReward = rows.reduce(
-            (acc: number, r: any) =>
-              acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
-            0
-          );
+if (rows.length > 0) {
+  const validIds = new Set(normalized.map((q) => q.id));
+  const ids = Array.from(
+    new Set(
+      rows
+        .map((r: any) => String(r.question_id))
+        .filter((id: string) => validIds.has(id))
+    )
+  );
+  const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
+  const totalReward = rows.reduce(
+    (acc: number, r: any) =>
+      acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
+    0
+  );
 
-          setAnsweredIds(ids);
-          setCorrectCount(correct);
-          setEarnedUsdt(Number(totalReward.toFixed(4)));
+  setAnsweredIds(ids);
+  setCorrectCount(correct);
+  setEarnedUsdt(Number(totalReward.toFixed(4)));
 
-          const nextIdx = normalized.findIndex((q) => !ids.includes(q.id));
-          setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
-        } else {
-          setAnsweredIds([]);
-          setCorrectCount(0);
-          setEarnedUsdt(0);
-          setCurrentIndex(0);
-        }
+  const nextIdx = normalized.findIndex((q) => !ids.includes(q.id));
+  setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
+}
       }
       setSelectedOption(null);
     } catch (err: any) {
@@ -366,7 +368,7 @@ export default function HomePage() {
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
                     <p className="text-[11px] text-slate-400">Progreso</p>
                     <p className="text-base font-bold text-amber-100">
-                      {answeredIds.length}/{totalQuestions || DAILY_LIMIT}
+                      {Math.min(answeredIds.length, totalQuestions || DAILY_LIMIT)}/{totalQuestions || DAILY_LIMIT}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
