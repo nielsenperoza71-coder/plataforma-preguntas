@@ -1,43 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-
-type AuthMode = "login" | "signup";
-
-type TriviaQuestion = {
-  id: string;
-  question: string;
-  options: string[];
-  correctIndex: number;
-  rewardUsdt: number;
-};
+import WalletModule from "@/components/walletmodule";
 
 const DAILY_LIMIT = 10;
 
-const letterToIndex = (value: unknown): number => {
-  const normalized = String(value ?? "A").trim().toUpperCase();
-  if (normalized === "B" || normalized === "1") return 1;
-  if (normalized === "C" || normalized === "2") return 2;
-  return 0;
+type Question = {
+  id: string;
+  question_text: string;
+  options: string[];
+  correct_answer: string;
 };
 
 export default function HomePage() {
-  const [mode, setMode] = useState<AuthMode>("login");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const router = useRouter();
 
+  const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
 
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [showWallet, setShowWallet] = useState(false);
 
-  const [questions, setQuestions] = useState<TriviaQuestion[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [totalQuestions, setTotalQuestions] = useState(0);
   const [loadingTrivia, setLoadingTrivia] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -46,97 +39,110 @@ export default function HomePage() {
   const [earnedUsdt, setEarnedUsdt] = useState(0);
   const [savingAnswer, setSavingAnswer] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const getTodayStr = () => new Date().toISOString().slice(0, 10);
+
+  const normalizeOptions = (raw: any): string[] => {
+    if (Array.isArray(raw)) return raw.map((o) => String(o));
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map((o) => String(o));
+      } catch {
+        return raw.split(",").map((s) => s.trim());
+      }
+    }
+    return [];
+  };
+
   const loadTrivia = async (uid: string, userMail: string | null) => {
     setLoadingTrivia(true);
     setError(null);
     try {
-const { data: profile } = await supabase
-      .from("profiles")
-      .select("is_admin")
-      .eq("id", uid)
-      .maybeSingle();
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("is_admin")
+        .eq("id", uid)
+        .maybeSingle();
 
-setIsAdmin(
+      setIsAdmin(
         Boolean(profile?.is_admin) ||
           userMail === "nielsenperoza71@gmail.com"
       );
 
-      const today = new Date().toISOString().slice(0, 10);
-      let { data: qData, error: qError } = await supabase
+      const today = getTodayStr();
+
+      const { data: qData, error: qError } = await supabase
         .from("daily_questions")
-        .select(
-          "id, question_date, question_text, option_a, option_b, option_c, correct_option, reward_usdt"
-        )
-        .eq("question_date", today)
+        .select("id, question_text, options, correct_answer")
+        .order("id", { ascending: true })
         .limit(DAILY_LIMIT);
 
-      if (!qError && (!qData || qData.length === 0)) {
-        const fallback = await supabase
-          .from("daily_questions")
-          .select(
-            "id, question_date, question_text, option_a, option_b, option_c, correct_option, reward_usdt"
-          )
-          .order("question_date", { ascending: false })
-          .limit(DAILY_LIMIT);
-        qData = fallback.data;
-        qError = fallback.error;
-      }
-
       if (qError) {
-        setError("No se pudieron cargar las preguntas: " + qError.message);
+        console.error("Error cargando daily_questions:", qError);
         setQuestions([]);
+        setTotalQuestions(0);
+        setError(qError.message);
         return;
       }
 
-      const normalized: TriviaQuestion[] = (qData ?? []).map((item: any) => ({
-        id: String(item.id),
-        question: String(item.question_text ?? ""),
-        options: [item.option_a, item.option_b, item.option_c]
-          .filter((v) => v !== null && v !== undefined && String(v).trim() !== "")
-          .map(String),
-        correctIndex: letterToIndex(item.correct_option),
-        rewardUsdt: Number(item.reward_usdt ?? 0.5) || 0.5,
+      const normalized: Question[] = (qData ?? []).map((q: any) => ({
+        id: String(q.id),
+        question_text: String(q.question_text ?? q.question ?? ""),
+        options: normalizeOptions(q.options),
+        correct_answer: String(q.correct_answer ?? ""),
       }));
+
       setQuestions(normalized);
+      setTotalQuestions(normalized.length || DAILY_LIMIT);
 
-const { data: answersData, error: answersError } = await supabase
-  .from("user_answers")
-  .select("*")
-  .eq("user_id", uid)
-  .eq("answer_date", today);
+      const { data: answersData, error: answersError } = await supabase
+        .from("user_answers")
+        .select("*")
+        .eq("user_id", uid)
+        .eq("answer_date", today);
 
-if (answersError) {
-  console.error("Error cargando user_answers:", answersError);
-  setAnsweredIds([]);
-  setCorrectCount(0);
-  setEarnedUsdt(0);
-} else {
-      const rows = answersData ?? [];
-      if (rows.length > 0) {
-        const ids = rows.map((r: any) => String(r.question_id));
-        const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
-        const totalReward = rows.reduce(
-          (acc: number, r: any) => acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
-          0
-        );
-
-        setAnsweredIds(ids);
-        setCorrectCount(correct);
-        setEarnedUsdt(Number(totalReward.toFixed(4)));
-      } else {
+      if (answersError) {
+        console.error("Error cargando user_answers:", answersError);
         setAnsweredIds([]);
         setCorrectCount(0);
         setEarnedUsdt(0);
         setCurrentIndex(0);
+      } else {
+        const rows = answersData ?? [];
+        if (rows.length > 0) {
+          const ids = rows.map((r: any) => String(r.question_id));
+          const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
+          const totalReward = rows.reduce(
+            (acc: number, r: any) =>
+              acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
+            0
+          );
+
+          setAnsweredIds(ids);
+          setCorrectCount(correct);
+          setEarnedUsdt(Number(totalReward.toFixed(4)));
+
+          const nextIdx = normalized.findIndex((q) => !ids.includes(q.id));
+          setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
+        } else {
+          setAnsweredIds([]);
+          setCorrectCount(0);
+          setEarnedUsdt(0);
+          setCurrentIndex(0);
+        }
       }
+      setSelectedOption(null);
+    } catch (err: any) {
+      console.error("Error en loadTrivia:", err);
+      setError(err?.message ?? "No se pudieron cargar las preguntas.");
+    } finally {
+      setLoadingTrivia(false);
     }
-} catch (err: any) {
-   console.error("Error en loadTrivia:", err);
-   setError(err?.message ?? "No se pudieron cargar las preguntas.");
- } finally {
-   setLoadingTrivia(false);
- }
-};
+  };
+
   useEffect(() => {
     let mounted = true;
     const init = async () => {
@@ -150,383 +156,401 @@ if (answersError) {
       if (uid) await loadTrivia(uid, mail);
     };
     init();
-    const { data: listener } = supabase.auth.onAuthStateChange(async (_e, session) => {
-      if (!mounted) return;
-      const uid = session?.user?.id ?? null;
-      const mail = session?.user?.email ?? null;
-      setUserId(uid);
-      setUserEmail(mail);
-      setLoading(false);
-      if (uid) await loadTrivia(uid, mail);
-      else {
-        
-        setQuestions([]);
-        setAnsweredIds([]);
-        setCorrectCount(0);
-        setEarnedUsdt(0);
-        setCurrentIndex(0);
-        setIsAdmin(false);
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      async (_event, session) => {
+        if (!mounted) return;
+        const uid = session?.user?.id ?? null;
+        const mail = session?.user?.email ?? null;
+        setUserId(uid);
+        setUserEmail(mail);
+        if (uid) {
+          await loadTrivia(uid, mail);
+        } else {
+          setQuestions([]);
+          setAnsweredIds([]);
+          setCorrectCount(0);
+          setEarnedUsdt(0);
+          setCurrentIndex(0);
+          setSelectedOption(null);
+        }
       }
-    });
+    );
+
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
     };
   }, []);
 
-  const handleSubmitAuth = async (e: React.FormEvent) => {
+  const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthLoading(true);
     setError(null);
     setMessage(null);
-    setSubmitting(true);
-    const cleanEmail = email.trim();
-    const res =
-      mode === "login"
-        ? await supabase.auth.signInWithPassword({ email: cleanEmail, password })
-        : await supabase.auth.signUp({ email: cleanEmail, password });
-    setSubmitting(false);
-    if (res.error) {
-      setError(res.error.message);
-      return;
+
+    try {
+      if (mode === "login") {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (signInError) throw signInError;
+      } else {
+        const { error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+        });
+        if (signUpError) throw signUpError;
+        setMessage("Cuenta creada. Revisa tu correo o inicia sesión.");
+      }
+    } catch (err: any) {
+      setError(err?.message ?? "Error de autenticación.");
+    } finally {
+      setAuthLoading(false);
     }
-    setMessage(
-      mode === "login"
-        ? "Sesión iniciada correctamente."
-        : "Cuenta creada. Revisa tu correo para confirmar si es necesario."
-    );
   };
 
-const handleAnswerQuestion = async () => {
-    if (!userId || selectedOption === null) return;
-    const q = questions[currentIndex];
-    if (!q || answeredIds.includes(q.id)) return;
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setShowWallet(false);
+    setError(null);
+    setMessage(null);
+  };
+
+  const handleAnswerQuestion = async () => {
+    if (selectedOption === null || savingAnswer || !userId) return;
+    const currentQuestion = questions[currentIndex];
+    if (!currentQuestion) return;
+
+    if (answeredIds.includes(currentQuestion.id)) {
+      const nextIdx = questions.findIndex(
+        (q) => !answeredIds.includes(q.id)
+      );
+      setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
+      setSelectedOption(null);
+      return;
+    }
 
     setSavingAnswer(true);
     setError(null);
     setMessage(null);
 
-    const isCorrect = selectedOption === q.correctIndex;
-    const today = new Date().toISOString().slice(0, 10);
-    const chosenLetter = ["A", "B", "C"][selectedOption] ?? "A";
+    try {
+      const chosenText = currentQuestion.options[selectedOption] ?? "";
+      const chosenLetter = String.fromCharCode(65 + selectedOption);
+      const correctRaw = currentQuestion.correct_answer.trim();
 
-    let reward = 0;
+      const isCorrect =
+        chosenText.trim().toLowerCase() === correctRaw.toLowerCase() ||
+        chosenLetter.toLowerCase() === correctRaw.toLowerCase();
 
-    if (isCorrect) {
-      const { data: rpcReward, error: rpcError } = await supabase.rpc(
-        "apply_trivia_reward",
-        { p_user_id: userId, p_rate: 0.01 }
-      );
+      const today = getTodayStr();
+      let reward = 0;
 
-      if (rpcError) {
-        setError(`No se pudo acreditar el 1%: ${rpcError.message}`);
-        setSavingAnswer(false);
-        return;
+      if (isCorrect) {
+        const { data: rpcData, error: rpcError } = await supabase.rpc(
+          "apply_trivia_reward",
+          {
+            p_user_id: userId,
+          }
+        );
+        if (rpcError) {
+          console.error("Error en apply_trivia_reward:", rpcError);
+          throw rpcError;
+        }
+        reward = Number(
+          typeof rpcData === "number"
+            ? rpcData
+            : rpcData?.reward_usdt ?? rpcData?.reward ?? 0
+        );
       }
 
-      reward = Number(rpcReward ?? 0);
-    }
+      const { error: insertError } = await supabase
+        .from("user_answers")
+        .insert({
+          user_id: userId,
+          question_id: currentQuestion.id,
+          answer_date: today,
+          selected_option: chosenText,
+          is_correct: isCorrect,
+          reward_earned: reward,
+        });
 
-    const { error: insertError } = await supabase.from("user_answers").insert({
-      user_id: userId,
-      question_id: q.id,
-      selected_option: chosenLetter,
-      is_correct: isCorrect,
-      reward_earned: reward,
-      answer_date: today,
-    });
+      if (insertError) {
+        console.error("Error insertando en user_answers:", insertError);
+        throw insertError;
+      }
 
-    if (insertError) {
-      setError(`No se pudo guardar tu respuesta: ${insertError.message}`);
+      const updatedAnswered = [...answeredIds, currentQuestion.id];
+      setAnsweredIds(updatedAnswered);
+      if (isCorrect) {
+        setCorrectCount((c) => c + 1);
+        setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
+        setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
+      } else {
+        setMessage("Respuesta incorrecta.");
+      }
+
+      setSelectedOption(null);
+      const nextIdx = questions.findIndex(
+        (q) => !updatedAnswered.includes(q.id)
+      );
+      setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
+    } catch (err: any) {
+      console.error("Error en handleAnswerQuestion:", err);
+      setError(err?.message ?? "No se pudo guardar tu respuesta.");
+    } finally {
       setSavingAnswer(false);
-      return;
     }
-
-    setSavingAnswer(false);
-    setAnsweredIds((prev) => [...prev, q.id]);
-
-    if (isCorrect) {
-      setCorrectCount((prev) => prev + 1);
-      setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
-      setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
-    } else {
-      setMessage("Respuesta registrada. ¡Sigue con la siguiente!");
-    }
-
-    setSelectedOption(null);
-    setCurrentIndex((prev) => prev + 1);
-  };
-  const handleSignOut = async () => {
-    setError(null);
-    setMessage(null);
-    setSubmitting(true);
-    await supabase.auth.signOut();
-    setUserId(null);
-    setUserEmail(null);
-    setSubmitting(false);
-    window.location.replace("/");
   };
 
-  const activeQuestion = questions[currentIndex] ?? null;
-  const totalQuestions = questions.length;
-  const finishedToday = totalQuestions > 0 && currentIndex >= totalQuestions;
+  if (loading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#04091a] text-amber-100">
+        Cargando Aura...
+      </main>
+    );
+  }
+
+  const currentQuestion = questions[currentIndex];
+  const triviaFinished =
+    questions.length > 0 && currentIndex >= questions.length;
 
   return (
-    <main className="min-h-screen bg-[#060d1f] text-white flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-amber-500/25 bg-gradient-to-b from-[#0b1633] via-[#091229] to-[#060c1b] shadow-2xl">
-        <header className="relative w-full">
-          <div className="relative h-56 sm:h-64 w-full overflow-hidden bg-[#050b18]">
-            <img
-              src="/aura-logo.jpg"
-              alt="Aura Daily Trivia"
-              className="h-full w-full object-cover object-center"
-            />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#091229] via-[#091229]/65 to-transparent" />
-          </div>
-          <div className="px-6 sm:px-8 pt-2 pb-4 text-center space-y-1">
-            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-amber-100">
-              Aura Daily Trivia
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
-            </p>
-          </div>
+    <main className="min-h-screen bg-[#04091a] px-4 py-8 text-slate-100">
+      <div className="mx-auto w-full max-w-2xl space-y-6">
+        <header className="text-center">
+          <h1 className="text-3xl font-bold tracking-wide text-amber-300">
+            Aura Daily Trivia
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum
+            ERC-20).
+          </p>
         </header>
-        <div className="px-6 sm:px-8 pb-7 sm:pb-8 space-y-5">
-          {loading ? (
-            <div className="rounded-xl border border-slate-800 bg-[#071024] py-8 text-center text-sm text-slate-400">
-              Cargando sesión...
+
+        {userId ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0b1533] p-4">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Sesión activa
+                </p>
+                <p className="text-sm font-medium text-white">{userEmail}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowWallet((v) => !v)}
+                  className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
+                >
+                  {showWallet ? "Volver a Trivia" : "Cartera USDT"}
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => router.push("/admin")}
+                    className="rounded-xl border border-amber-400/50 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/10"
+                  >
+                    Admin
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
+                >
+                  Cerrar sesión
+                </button>
+              </div>
             </div>
-          ) : userEmail ? (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#071024] p-3.5">
-                <div className="min-w-0">
-                  <p className="text-[11px] uppercase tracking-wider text-amber-300/80">
-                    Sesión activa
-                  </p>
-                  <p className="text-sm font-medium text-white truncate">{userEmail}</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => window.location.assign("/wallet")}
-                    className="rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 px-3.5 py-2 text-xs font-bold text-slate-950 cursor-pointer"
-                  >
-                    Cartera USDT
-                  </button>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => window.location.assign("/admin")}
-                      className="rounded-lg border border-amber-400/40 bg-[#0d1c40] px-3 py-2 text-xs font-semibold text-amber-200 cursor-pointer"
-                    >
-                      Admin
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    disabled={submitting}
-                    className="rounded-lg border border-slate-700 bg-[#0b1736] px-3 py-2 text-xs font-medium text-slate-100 cursor-pointer"
-                  >
-                    {submitting ? "Saliendo..." : "Cerrar sesión"}
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-xl border border-slate-800 bg-[#071024] p-3 text-center">
-                  <p className="text-[11px] text-slate-400">Progreso</p>
-                  <p className="text-base font-bold text-amber-100">
-                    {answeredIds.length}/{totalQuestions || DAILY_LIMIT}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#071024] p-3 text-center">
-                  <p className="text-[11px] text-slate-400">Aciertos</p>
-                  <p className="text-base font-bold text-emerald-300">{correctCount}</p>
-                </div>
-                <div className="rounded-xl border border-slate-800 bg-[#071024] p-3 text-center">
-                  <p className="text-[11px] text-slate-400">Ganado hoy</p>
-                  <p className="text-base font-bold text-amber-300">
-                    {earnedUsdt.toFixed(2)} USDT
-                  </p>
-                </div>
-              </div>
-              {error && (
-                <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3.5 py-2.5 text-xs text-red-300">
-                  {error}
-                </p>
-              )}
-              {message && (
-                <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-300">
-                  {message}
-                </p>
-              )}
-              {loadingTrivia ? (
-                <div className="rounded-2xl border border-slate-800 bg-[#071024] py-8 text-center text-sm text-slate-400">
-                  Cargando preguntas diarias...
-                </div>
-              ) : totalQuestions === 0 ? (
-                <div className="rounded-2xl border border-slate-800 bg-[#071024] p-5 text-center space-y-2">
-                  <p className="text-sm font-medium text-amber-100">
-                    No hay preguntas cargadas hoy
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Verifica la tabla daily_questions en Supabase o entra al panel Admin.
-                  </p>
-                </div>
-              ) : finishedToday ? (
-                <div className="rounded-2xl border border-amber-500/30 bg-[#071024] p-6 text-center space-y-3">
-                  <p className="text-lg font-bold text-amber-200">
-                    ¡Completaste las preguntas de hoy!
-                  </p>
-                  <p className="text-sm text-slate-300">
-                    Acertaste {correctCount} de {totalQuestions} y sumaste{" "}
-                    <span className="font-bold text-amber-300">
+
+            {showWallet ? (
+              <WalletModule />
+            ) : (
+              <section className="space-y-4 rounded-2xl border border-slate-800 bg-[#0b1533] p-5">
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
+                    <p className="text-[11px] text-slate-400">Progreso</p>
+                    <p className="text-base font-bold text-amber-100">
+                      {answeredIds.length}/{totalQuestions || DAILY_LIMIT}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
+                    <p className="text-[11px] text-slate-400">Aciertos</p>
+                    <p className="text-base font-bold text-emerald-300">
+                      {correctCount}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
+                    <p className="text-[11px] text-slate-400">Ganado hoy</p>
+                    <p className="text-base font-bold text-amber-300">
                       {earnedUsdt.toFixed(2)} USDT
-                    </span>
-                    .
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => window.location.assign("/wallet")}
-                    className="rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-2.5 text-sm font-bold text-slate-950 cursor-pointer"
-                  >
-                    Ir a Cartera USDT
-                  </button>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-slate-800 bg-[#071024] p-5 space-y-4">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>
-                      Pregunta {currentIndex + 1} de {totalQuestions}
-                    </span>
-<span className="text-amber-300 font-medium">
-  +1% de tu saldo
-</span>
+                    </p>
                   </div>
-                  <h2 className="text-base sm:text-lg font-semibold text-white leading-snug">
-                    {activeQuestion?.question}
-                  </h2>
-                  <div className="space-y-2.5">
-                    {activeQuestion?.options.map((option, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setSelectedOption(idx)}
-                        className={
-                          "w-full rounded-xl border px-4 py-3 text-left text-sm transition-all cursor-pointer " +
-                          (selectedOption === idx
-                            ? "border-amber-400 bg-amber-400/15 text-amber-100 font-semibold"
-                            : "border-slate-700/80 bg-[#060e21] text-slate-200 hover:border-slate-500")
-                        }
-                      >
-                        <span className="mr-2 font-bold text-amber-300">
-                          {["A", "B", "C"][idx] ?? ""}.
-                        </span>
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAnswerQuestion}
-                    disabled={selectedOption === null || savingAnswer}
-                    className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-50 cursor-pointer"
-                  >
-                    {savingAnswer ? "Guardando respuesta..." : "Confirmar respuesta"}
-                  </button>
                 </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 rounded-xl border border-slate-800 bg-[#060e21] p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("login");
-                    setError(null);
-                    setMessage(null);
-                  }}
-                  className={
-                    "rounded-lg py-2 text-sm font-semibold transition-all cursor-pointer " +
-                    (mode === "login"
-                      ? "bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow"
-                      : "text-slate-300 hover:text-white")
-                  }
-                >
-                  Iniciar sesión
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("signup");
-                    setError(null);
-                    setMessage(null);
-                  }}
-                  className={
-                    "rounded-lg py-2 text-sm font-semibold transition-all cursor-pointer " +
-                    (mode === "signup"
-                      ? "bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow"
-                      : "text-slate-300 hover:text-white")
-                  }
-                >
-                  Crear cuenta
-                </button>
-              </div>
-              <form onSubmit={handleSubmitAuth} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-300">
-                    Correo electrónico
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="correo@ejemplo.com"
-                    className="w-full rounded-xl border border-slate-700/80 bg-[#060e21] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-400"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-300">
-                    Contraseña
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-700/80 bg-[#060e21] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-400"
-                  />
-                </div>
+
                 {error && (
-                  <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-300">
+                  <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
                     {error}
                   </p>
                 )}
+
                 {message && (
-                  <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-300">
+                  <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-200">
                     {message}
                   </p>
                 )}
-<button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-50 cursor-pointer"
-                >
-                  {submitting
-                    ? mode === "login"
-                      ? "Entrando..."
-                      : "Creando cuenta..."
-                    : mode === "login"
-                      ? "Entrar a Aura"
-                      : "Crear cuenta en Aura"}
-                </button>
-              </form>
+
+                {loadingTrivia ? (
+                  <p className="py-6 text-center text-sm text-slate-400">
+                    Cargando preguntas...
+                  </p>
+                ) : triviaFinished ? (
+                  <div className="rounded-xl border border-slate-800 bg-[#071024] p-6 text-center">
+                    <p className="text-lg font-bold text-amber-200">
+                      ¡Completaste tu trivia de hoy!
+                    </p>
+                    <p className="mt-1 text-sm text-slate-400">
+                      Vuelve mañana para responder nuevas preguntas.
+                    </p>
+                  </div>
+                ) : currentQuestion ? (
+                  <div className="space-y-4 rounded-xl border border-slate-800 bg-[#071024] p-5">
+                    <div className="flex items-center justify-between text-xs text-amber-300">
+                      <span>
+                        Pregunta {currentIndex + 1} de{" "}
+                        {totalQuestions || DAILY_LIMIT}
+                      </span>
+                      <span>+1% de tu saldo</span>
+                    </div>
+
+                    <h2 className="text-base font-semibold text-white">
+                      {currentQuestion.question_text}
+                    </h2>
+
+                    <div className="space-y-2">
+                      {currentQuestion.options.map((option, idx) => {
+                        const letter = String.fromCharCode(65 + idx);
+                        const active = selectedOption === idx;
+                        return (
+                          <button
+                            key={`${currentQuestion.id}-${idx}`}
+                            type="button"
+                            onClick={() => setSelectedOption(idx)}
+                            className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm transition ${
+                              active
+                                ? "border-amber-400 bg-amber-400/15 text-amber-100"
+                                : "border-slate-700 bg-slate-900/50 text-slate-200 hover:border-slate-500"
+                            }`}
+                          >
+                            <span className="font-bold text-amber-300">
+                              {letter}.
+                            </span>
+                            <span>{option}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAnswerQuestion}
+                      disabled={selectedOption === null || savingAnswer}
+                      className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 py-3 text-sm font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {savingAnswer
+                        ? "Guardando respuesta..."
+                        : "Confirmar respuesta"}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="py-6 text-center text-sm text-slate-400">
+                    No hay preguntas disponibles en este momento.
+                  </p>
+                )}
+              </section>
+            )}
+          </>
+        ) : (
+          <section className="space-y-5 rounded-2xl border border-slate-800 bg-[#0b1533] p-6">
+            <div className="grid grid-cols-2 rounded-xl border border-slate-800 bg-[#071024] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                  setMessage(null);
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  mode === "login"
+                    ? "bg-amber-400 text-slate-950"
+                    : "text-slate-300"
+                }`}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("register");
+                  setError(null);
+                  setMessage(null);
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  mode === "register"
+                    ? "bg-amber-400 text-slate-950"
+                    : "text-slate-300"
+                }`}
+              >
+                Registrarse
+              </button>
             </div>
-          )}
-        </div>
+
+            {error && (
+              <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
+                {error}
+              </p>
+            )}
+
+            {message && (
+              <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-200">
+                {message}
+              </p>
+            )}
+
+            <form onSubmit={handleAuth} className="space-y-3">
+              <input
+                type="email"
+                required
+                placeholder="Correo electrónico"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#071024] px-4 py-3 text-sm text-white outline-none focus:border-amber-400"
+              />
+              <input
+                type="password"
+                required
+                placeholder="Contraseña"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-[#071024] px-4 py-3 text-sm text-white outline-none focus:border-amber-400"
+              />
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full rounded-xl bg-amber-400 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
+              >
+                {authLoading
+                  ? "Procesando..."
+                  : mode === "login"
+                  ? "Entrar"
+                  : "Crear cuenta"}
+              </button>
+            </form>
+          </section>
+        )}
       </div>
     </main>
   );
