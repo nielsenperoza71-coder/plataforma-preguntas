@@ -214,7 +214,7 @@ if (rows.length > 0) {
     setMessage(null);
   };
 
-  const handleAnswerQuestion = async () => {
+const handleAnswerQuestion = async () => {
     if (selectedOption === null || savingAnswer || !userId) return;
     const currentQuestion = questions[currentIndex];
     if (!currentQuestion) return;
@@ -235,64 +235,51 @@ if (rows.length > 0) {
       const chosenText = currentQuestion.options[selectedOption] ?? "";
       const correctRaw = currentQuestion.correct_option.trim().toUpperCase();
 
-      const isCorrect =
-        chosenLetter === correctRaw ||
-        chosenText.trim().toUpperCase() === correctRaw;
+      const optionToSend =
+        correctRaw === "A" || correctRaw === "B" || correctRaw === "C"
+          ? chosenLetter
+          : chosenText.trim();
 
-      const today = getTodayStr();
-      let reward = 0;
-
-      if (isCorrect) {
-        const { data: rpcData, error: rpcError } = await supabase.rpc(
-          "apply_trivia_reward",
-          {
-            p_user_id: userId,
-          }
-        );
-        if (rpcError) {
-          console.error("Error en apply_trivia_reward:", rpcError);
-          throw rpcError;
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        "claim_daily_question_reward",
+        {
+          p_question_id: currentQuestion.id,
+          p_selected_option: optionToSend,
         }
-        reward = Number(
-          typeof rpcData === "number"
-            ? rpcData
-            : rpcData?.reward_usdt ?? rpcData?.reward ?? currentQuestion.reward_usdt ?? 0
-        );
+      );
+
+      if (rpcError) {
+        const msg = rpcError.message ?? "No se pudo validar tu respuesta.";
+        if (msg.toLowerCase().includes("incorrecta")) {
+          const updatedAnswered = [...answeredIds, currentQuestion.id];
+          setAnsweredIds(updatedAnswered);
+          setMessage("Respuesta incorrecta.");
+          setSelectedOption(null);
+          const nextIdx = questions.findIndex(
+            (q) => !updatedAnswered.includes(q.id)
+          );
+          setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
+          return;
+        }
+        throw rpcError;
       }
 
-      const { error: insertError } = await supabase
-        .from("user_answers")
-        .insert({
-          user_id: userId,
-          question_id: currentQuestion.id,
-          answer_date: today,
-          selected_option: chosenLetter,
-          is_correct: isCorrect,
-          reward_earned: reward,
-        });
-
-      if (insertError) {
-        console.error("Error insertando en user_answers:", insertError);
-        throw insertError;
-      }
-
+      const reward = Number(
+        rpcData?.reward_usdt ?? currentQuestion.reward_usdt ?? 0
+      );
       const updatedAnswered = [...answeredIds, currentQuestion.id];
-      setAnsweredIds(updatedAnswered);
-      if (isCorrect) {
-        setCorrectCount((c) => c + 1);
-        setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
-        setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
-      } else {
-        setMessage("Respuesta incorrecta.");
-      }
 
+      setAnsweredIds(updatedAnswered);
+      setCorrectCount((c) => c + 1);
+      setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
+      setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
       setSelectedOption(null);
+
       const nextIdx = questions.findIndex(
         (q) => !updatedAnswered.includes(q.id)
       );
       setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
     } catch (err: any) {
-      console.error("Error en handleAnswerQuestion:", err);
       setError(err?.message ?? "No se pudo guardar tu respuesta.");
     } finally {
       setSavingAnswer(false);
