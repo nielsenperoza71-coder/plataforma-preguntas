@@ -11,7 +11,8 @@ type Question = {
   id: string;
   question_text: string;
   options: string[];
-  correct_answer: string;
+  correct_option: string;
+  reward_usdt: number;
 };
 
 export default function HomePage() {
@@ -44,19 +45,6 @@ export default function HomePage() {
 
   const getTodayStr = () => new Date().toISOString().slice(0, 10);
 
-  const normalizeOptions = (raw: any): string[] => {
-    if (Array.isArray(raw)) return raw.map((o) => String(o));
-    if (typeof raw === "string") {
-      try {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed.map((o) => String(o));
-      } catch {
-        return raw.split(",").map((s) => s.trim());
-      }
-    }
-    return [];
-  };
-
   const loadTrivia = async (uid: string, userMail: string | null) => {
     setLoadingTrivia(true);
     setError(null);
@@ -76,7 +64,10 @@ export default function HomePage() {
 
       const { data: qData, error: qError } = await supabase
         .from("daily_questions")
-        .select("id, question_text, options, correct_answer")
+        .select(
+          "id, question_date, question_text, option_a, option_b, option_c, correct_option, reward_usdt"
+        )
+        .order("question_date", { ascending: true })
         .order("id", { ascending: true })
         .limit(DAILY_LIMIT);
 
@@ -90,9 +81,12 @@ export default function HomePage() {
 
       const normalized: Question[] = (qData ?? []).map((q: any) => ({
         id: String(q.id),
-        question_text: String(q.question_text ?? q.question ?? ""),
-        options: normalizeOptions(q.options),
-        correct_answer: String(q.correct_answer ?? ""),
+        question_text: String(q.question_text ?? ""),
+        options: [q.option_a, q.option_b, q.option_c]
+          .filter((opt) => opt !== null && opt !== undefined)
+          .map((opt) => String(opt)),
+        correct_option: String(q.correct_option ?? "").trim().toUpperCase(),
+        reward_usdt: Number(q.reward_usdt ?? 0),
       }));
 
       setQuestions(normalized);
@@ -224,9 +218,7 @@ export default function HomePage() {
     if (!currentQuestion) return;
 
     if (answeredIds.includes(currentQuestion.id)) {
-      const nextIdx = questions.findIndex(
-        (q) => !answeredIds.includes(q.id)
-      );
+      const nextIdx = questions.findIndex((q) => !answeredIds.includes(q.id));
       setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
       setSelectedOption(null);
       return;
@@ -237,13 +229,13 @@ export default function HomePage() {
     setMessage(null);
 
     try {
-      const chosenText = currentQuestion.options[selectedOption] ?? "";
       const chosenLetter = String.fromCharCode(65 + selectedOption);
-      const correctRaw = currentQuestion.correct_answer.trim();
+      const chosenText = currentQuestion.options[selectedOption] ?? "";
+      const correctRaw = currentQuestion.correct_option.trim().toUpperCase();
 
       const isCorrect =
-        chosenText.trim().toLowerCase() === correctRaw.toLowerCase() ||
-        chosenLetter.toLowerCase() === correctRaw.toLowerCase();
+        chosenLetter === correctRaw ||
+        chosenText.trim().toUpperCase() === correctRaw;
 
       const today = getTodayStr();
       let reward = 0;
@@ -262,7 +254,7 @@ export default function HomePage() {
         reward = Number(
           typeof rpcData === "number"
             ? rpcData
-            : rpcData?.reward_usdt ?? rpcData?.reward ?? 0
+            : rpcData?.reward_usdt ?? rpcData?.reward ?? currentQuestion.reward_usdt ?? 0
         );
       }
 
@@ -272,7 +264,7 @@ export default function HomePage() {
           user_id: userId,
           question_id: currentQuestion.id,
           answer_date: today,
-          selected_option: chosenText,
+          selected_option: chosenLetter,
           is_correct: isCorrect,
           reward_earned: reward,
         });
