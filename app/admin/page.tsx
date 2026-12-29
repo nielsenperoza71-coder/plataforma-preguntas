@@ -1,55 +1,43 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type WalletRequest = {
   id: string;
   user_id: string;
-type: "deposit" | "withdraw";
+  type: "deposit" | "withdraw";
   amount: number;
   status: string;
-  tx_reference: string | null;
-  destination_address: string | null;
-  created_at: string;
+  address?: string | null;
+  created_at?: string;
 };
 
 export default function AdminPage() {
+  const router = useRouter();
   const [requests, setRequests] = useState<WalletRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function loadRequests() {
     setLoading(true);
-    setMessage(null);
+    setError(null);
 
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession();
-
-    if (sessionError || !sessionData.session) {
-      setMessage(
-        "No hay sesión activa. Inicia sesión con tu cuenta de administrador."
-      );
-      setRequests([]);
-      setLoading(false);
-      return;
-    }
-
-    const { data, error } = await supabase
+    const { data, error: fetchError } = await supabase
       .from("wallet_requests")
-      .select(
-        "id, user_id, type, amount, status, tx_reference, destination_address, created_at"
-      )
+      .select("id, user_id, type, amount, status, address, created_at")
       .order("created_at", { ascending: false });
 
-    if (error) {
-      setMessage(`Error cargando solicitudes: ${error.message}`);
+    if (fetchError) {
+      setError(fetchError.message);
       setRequests([]);
     } else {
-      setRequests((data as WalletRequest[]) ?? []);
+      setRequests((data ?? []) as WalletRequest[]);
     }
+
     setLoading(false);
   }
 
@@ -57,58 +45,110 @@ export default function AdminPage() {
     loadRequests();
   }, []);
 
-  async function handleReview(id: string, decision: "approved" | "rejected") {
-    setBusyId(id);
-    setMessage(null);
+  async function handleApprove(req: WalletRequest) {
+    setBusyId(req.id);
+    setError(null);
+    setNotice(null);
 
-    const { error } = await supabase.rpc("review_wallet_request", {
-      p_request_id: id,
-      p_decision: decision,
-    });
+    const { error: updateError } = await supabase
+      .from("wallet_requests")
+      .update({ status: "approved" })
+      .eq("id", req.id)
+      .eq("status", "pending");
 
-    if (error) {
-      setMessage(`Error: ${error.message}`);
+    if (updateError) {
+      setError(`Error al aprobar: ${updateError.message}`);
     } else {
-      setMessage(
-        decision === "approved"
-          ? "Solicitud aprobada y saldo actualizado."
-          : "Solicitud rechazada."
-      );
+      setNotice("Solicitud aprobada.");
       await loadRequests();
     }
+
+    setBusyId(null);
+  }
+
+  async function handleReject(req: WalletRequest) {
+    setBusyId(req.id);
+    setError(null);
+    setNotice(null);
+
+    if (req.type === "withdraw") {
+      const { error: rpcError } = await supabase.rpc("reject_withdrawal", {
+        p_request_id: req.id,
+      });
+
+      if (rpcError) {
+        setError(`Error al rechazar retiro: ${rpcError.message}`);
+        setBusyId(null);
+        return;
+      }
+
+      setNotice("Retiro rechazado y saldo reembolsado automáticamente.");
+    } else {
+      const { error: updateError } = await supabase
+        .from("wallet_requests")
+        .update({ status: "rejected" })
+        .eq("id", req.id)
+        .eq("status", "pending");
+
+      if (updateError) {
+        setError(`Error al rechazar depósito: ${updateError.message}`);
+        setBusyId(null);
+        return;
+      }
+
+      setNotice("Depósito rechazado.");
+    }
+
+    await loadRequests();
     setBusyId(null);
   }
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-6">
-      <div className="max-w-3xl mx-auto space-y-6">
-        <header className="flex items-center justify-between border-b border-neutral-800 pb-4">
+    <main className="min-h-screen bg-[#04091a] px-4 py-8 text-slate-100">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs uppercase tracking-widest text-neutral-400">
+            <p className="text-xs uppercase tracking-wider text-amber-300">
               Aura Admin
             </p>
-            <h1 className="text-2xl font-semibold">
+            <h1 className="text-2xl font-bold text-white">
               Solicitudes de Cartera USDT
             </h1>
           </div>
-          <Link
-            href="/"
-            className="px-3 py-1.5 rounded bg-neutral-800 hover:bg-neutral-700 text-sm"
-          >
-            Volver al inicio
-          </Link>
-        </header>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={loadRequests}
+              className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            >
+              Actualizar
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            >
+              Volver al inicio
+            </button>
+          </div>
+        </div>
 
-        {message && (
-          <p className="text-sm rounded border border-neutral-700 bg-neutral-900 px-3 py-2">
-            {message}
+        {error && (
+          <p className="rounded-xl border border-red-500/40 bg-red-950/50 px-4 py-3 text-sm text-red-200">
+            {error}
+          </p>
+        )}
+
+        {notice && (
+          <p className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-4 py-3 text-sm text-emerald-200">
+            {notice}
           </p>
         )}
 
         {loading ? (
-          <p className="text-sm text-neutral-400">Cargando solicitudes...</p>
+          <p className="text-sm text-slate-400">Cargando solicitudes...</p>
         ) : requests.length === 0 ? (
-          <p className="text-sm text-neutral-400">
+          <p className="rounded-xl border border-slate-800 bg-[#0b1533] p-5 text-sm text-slate-400">
             No hay solicitudes registradas.
           </p>
         ) : (
@@ -116,45 +156,40 @@ export default function AdminPage() {
             {requests.map((req) => (
               <div
                 key={req.id}
-                className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0b1533] p-4"
               >
                 <div className="space-y-1 text-sm">
-                  <p className="font-semibold">
-                    {req.type === "deposit" ? "Depósito" : "Retiro"} —{" "}
+                  <p className="font-semibold text-white">
+                    {req.type === "withdraw" ? "Retiro" : "Depósito"} —{" "}
                     {Number(req.amount).toFixed(2)} USDT
                   </p>
-                  <p className="text-xs text-neutral-400">
-                    Estado: <span className="uppercase">{req.status}</span>
+                  <p className="text-xs text-slate-400">
+                    Estado: {req.status.toUpperCase()}
                   </p>
-                  {req.tx_reference && (
-                    <p className="text-xs text-neutral-400">
-                      Ref: {req.tx_reference}
-                    </p>
-                  )}
-                  {req.destination_address && (
-                    <p className="text-xs text-neutral-400 break-all">
-                      Destino: {req.destination_address}
+                  {req.address && (
+                    <p className="break-all text-xs text-slate-400">
+                      Destino: {req.address}
                     </p>
                   )}
                 </div>
 
                 {req.status === "pending" && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       disabled={busyId === req.id}
-                      onClick={() => handleReview(req.id, "approved")}
-                      className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-sm disabled:opacity-50"
+                      onClick={() => handleApprove(req)}
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                     >
-                      Aprobar
+                      {busyId === req.id ? "Procesando..." : "Aprobar"}
                     </button>
                     <button
                       type="button"
                       disabled={busyId === req.id}
-                      onClick={() => handleReview(req.id, "rejected")}
-                      className="px-3 py-1.5 rounded bg-red-800 hover:bg-red-700 text-sm disabled:opacity-50"
+                      onClick={() => handleReject(req)}
+                      className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                     >
-                      Rechazar
+                      {busyId === req.id ? "Procesando..." : "Rechazar"}
                     </button>
                   </div>
                 )}
