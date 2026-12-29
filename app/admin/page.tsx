@@ -10,8 +10,9 @@ type WalletRequest = {
   type: "deposit" | "withdraw";
   amount: number;
   status: string;
-  address?: string | null;
   created_at?: string;
+  destination_address?: string | null;
+  wallet_address?: string | null;
 };
 
 export default function AdminPage() {
@@ -28,7 +29,7 @@ export default function AdminPage() {
 
     const { data, error: fetchError } = await supabase
       .from("wallet_requests")
-      .select("id, user_id, type, amount, status, address, created_at")
+      .select("*")
       .order("created_at", { ascending: false });
 
     if (fetchError) {
@@ -153,48 +154,51 @@ export default function AdminPage() {
           </p>
         ) : (
           <div className="space-y-3">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0b1533] p-4"
-              >
-                <div className="space-y-1 text-sm">
-                  <p className="font-semibold text-white">
-                    {req.type === "withdraw" ? "Retiro" : "Depósito"} —{" "}
-                    {Number(req.amount).toFixed(2)} USDT
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Estado: {req.status.toUpperCase()}
-                  </p>
-                  {req.address && (
-                    <p className="break-all text-xs text-slate-400">
-                      Destino: {req.address}
+            {requests.map((req) => {
+              const dest = req.destination_address ?? req.wallet_address;
+              return (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0b1533] p-4"
+                >
+                  <div className="space-y-1 text-sm">
+                    <p className="font-semibold text-white">
+                      {req.type === "withdraw" ? "Retiro" : "Depósito"} —{" "}
+                      {Number(req.amount).toFixed(2)} USDT
                     </p>
+                    <p className="text-xs text-slate-400">
+                      Estado: {String(req.status).toUpperCase()}
+                    </p>
+                    {dest && (
+                      <p className="break-all text-xs text-slate-400">
+                        Destino: {dest}
+                      </p>
+                    )}
+                  </div>
+
+                  {req.status === "pending" && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busyId === req.id}
+                        onClick={() => handleApprove(req)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {busyId === req.id ? "Procesando..." : "Aprobar"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === req.id}
+                        onClick={() => handleReject(req)}
+                        className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                      >
+                        {busyId === req.id ? "Procesando..." : "Rechazar"}
+                      </button>
+                    </div>
                   )}
                 </div>
-
-                {req.status === "pending" && (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={busyId === req.id}
-                      onClick={() => handleApprove(req)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      {busyId === req.id ? "Procesando..." : "Aprobar"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === req.id}
-                      onClick={() => handleReject(req)}
-                      className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
-                    >
-                      {busyId === req.id ? "Procesando..." : "Rechazar"}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
