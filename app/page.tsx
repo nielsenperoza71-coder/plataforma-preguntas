@@ -38,11 +38,37 @@ export default function HomePage() {
   const [answeredIds, setAnsweredIds] = useState<string[]>([]);
   const [correctCount, setCorrectCount] = useState(0);
   const [earnedUsdt, setEarnedUsdt] = useState(0);
+  const [answeredTodayCount, setAnsweredTodayCount] = useState(0);
   const [savingAnswer, setSavingAnswer] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+const syncTriviaStatsFromDb = async (uid: string) => {
+    const { data: statsData, error: statsError } = await supabase.rpc(
+      "get_my_daily_trivia_stats"
+    );
 
+    if (!statsError && statsData) {
+      const row = Array.isArray(statsData) ? statsData[0] : statsData;
+      const answeredToday = Number(row?.answered_today ?? 0);
+      const earnedToday = Number(row?.earned_today_usdt ?? 0);
+
+      setEarnedUsdt(earnedToday);
+      setCorrectCount(answeredToday);
+      setEarnedUsdt(earnedToday);
+      setCorrectCount(answeredToday);
+      setAnsweredTodayCount(answeredToday);
+    }
+
+    const { data: claimsData, error: claimsError } = await supabase
+      .from("daily_question_claims")
+      .select("question_id")
+      .eq("user_id", uid);
+
+    if (!claimsError && claimsData) {
+      setAnsweredIds(claimsData.map((item: { question_id: string }) => item.question_id));
+    }
+  };
   const getTodayStr = () => new Date().toISOString().slice(0, 10);
 
   const loadTrivia = async (uid: string, userMail: string | null) => {
@@ -355,7 +381,7 @@ const handleAnswerQuestion = async () => {
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
                     <p className="text-[11px] text-slate-400">Progreso</p>
                     <p className="text-base font-bold text-amber-100">
-                      {Math.min(answeredIds.length, totalQuestions || DAILY_LIMIT)}/{totalQuestions || DAILY_LIMIT}
+                   {Math.min(answeredTodayCount, DAILY_LIMIT)}/{DAILY_LIMIT}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
