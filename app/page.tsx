@@ -400,8 +400,7 @@ const handleAnswerQuestion = async () => {
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
                     <p className="text-[11px] text-slate-400">Progreso</p>
                     <p className="text-base font-bold text-amber-100">
-DELETE FROM public.daily_question_claims
-WHERE user_id = 'c3a7be04-d475-4a56-a50f-4341f58d9b81';
+{Math.min(Math.max(answeredTodayCount, correctCount), DAILY_LIMIT)}/{DAILY_LIMIT}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-[#071024] p-3">
