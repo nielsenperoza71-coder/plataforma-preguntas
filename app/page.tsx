@@ -327,23 +327,34 @@ const handleAnswerQuestion = async () => {
   return (
     <main className="min-h-screen bg-[#04091a] px-4 py-8 text-slate-100">
       <div className="mx-auto w-full max-w-2xl space-y-6">
-<header className="text-center">
-        {!userId && (
-          <div className="mx-auto mb-5 flex w-full max-w-sm flex-col items-center">
+{!userId ? (
+        <div className="mx-auto w-full max-w-md space-y-6">
+          <div className="overflow-hidden rounded-3xl border border-slate-800/80 bg-[#060d1f] shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
             <img
               src="/aura-logo.jpg"
               alt="Aura Daily Trivia"
-              className="h-auto max-h-[360px] w-full rounded-3xl object-contain shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+              className="block w-full max-h-[420px] object-cover object-center"
             />
           </div>
-        )}
-        <h1 className="text-3xl font-bold tracking-wide text-amber-300">
-          Aura Daily Trivia
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
-        </p>
-      </header>
+          <header className="text-center">
+            <h1 className="text-3xl font-bold tracking-wide text-amber-300">
+              Aura Daily Trivia
+            </h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
+            </p>
+          </header>
+        </div>
+      ) : (
+        <header className="text-center">
+          <h1 className="text-3xl font-bold tracking-wide text-amber-300">
+            Aura Daily Trivia
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
+          </p>
+        </header>
+      )}
 
         {userId ? (
           <>
