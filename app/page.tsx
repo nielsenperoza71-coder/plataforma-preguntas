@@ -327,22 +327,23 @@ const handleAnswerQuestion = async () => {
   return (
     <main className="min-h-screen bg-[#04091a] px-4 py-8 text-slate-100">
       <div className="mx-auto w-full max-w-2xl space-y-6">
-        <header className="text-center">
-        <div className="mb-4 flex justify-center">
-  <img
-    src="/aura-logo.jpg"
-    alt="Aura Daily Trivia"
-    className="h-28 w-28 rounded-2xl object-cover shadow-lg sm:h-32 sm:w-32"
-  />
-</div>
-          <h1 className="text-3xl font-bold tracking-wide text-amber-300">
-            Aura Daily Trivia
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum
-            ERC-20).
-          </p>
-        </header>
+<header className="text-center">
+        {!userId && (
+          <div className="mx-auto mb-5 flex w-full max-w-sm flex-col items-center">
+            <img
+              src="/aura-logo.jpg"
+              alt="Aura Daily Trivia"
+              className="h-auto max-h-[360px] w-full rounded-3xl object-contain shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+            />
+          </div>
+        )}
+        <h1 className="text-3xl font-bold tracking-wide text-amber-300">
+          Aura Daily Trivia
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
+        </p>
+      </header>
 
         {userId ? (
           <>
