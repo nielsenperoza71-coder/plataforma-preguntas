@@ -328,6 +328,13 @@ const handleAnswerQuestion = async () => {
     <main className="min-h-screen bg-[#04091a] px-4 py-8 text-slate-100">
       <div className="mx-auto w-full max-w-2xl space-y-6">
         <header className="text-center">
+        <div className="mb-4 flex justify-center">
+  <img
+    src="/aura-logo.jpg"
+    alt="Aura Daily Trivia"
+    className="h-28 w-28 rounded-2xl object-cover shadow-lg sm:h-32 sm:w-32"
+  />
+</div>
           <h1 className="text-3xl font-bold tracking-wide text-amber-300">
             Aura Daily Trivia
           </h1>
