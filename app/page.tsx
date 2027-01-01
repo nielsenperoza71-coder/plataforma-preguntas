@@ -14,7 +14,15 @@ type Question = {
   correct_option: string;
   reward_usdt: number;
 };
-
+const DAILY_QUESTIONS: Question[] = [
+  {
+    id: "1",
+    question_text: "¿Cuántos lados tiene un triángulo equilátero?",
+    options: ["2", "3", "4"],
+    correct_option: "3",
+    reward_usdt: 0.01,
+  },
+];
 export default function HomePage() {
   const router = useRouter();
 
@@ -77,14 +85,14 @@ const loadTrivia = async (uid: string) => {
 
   try {
     // 1) Si tus preguntas estaban en un arreglo local/constante (ej. DAILY_QUESTIONS), úsalo aquí:
-    const normalized: any[] = [];
+    const normalized = DAILY_QUESTIONS;
     setQuestions(normalized);
 
     // 2) Reclamos del día actual en Supabase
     const todayStr = new Date().toISOString().slice(0, 10);
     const { data: claimsData, error: claimsError } = await supabase
       .from("daily_question_claims")
-      .select("question_id, is_correct, reward_earned, reward_usdt, claimed_at")
+      .select("*")
       .eq("user_id", uid)
       .gte("claimed_at", `${todayStr}T00:00:00.000Z`);
 
