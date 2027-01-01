@@ -330,11 +330,13 @@ const handleAnswerQuestion = async () => {
 {!userId ? (
         <div className="mx-auto w-full max-w-md space-y-6">
 <div className="mb-6 flex flex-col items-center justify-center text-center">
-          <img
-            src="/aura-logo.jpg"
-            alt="Aura Daily Trivia"
-            className="h-24 w-24 rounded-2xl object-contain shadow-lg ring-1 ring-amber-400/20"
-          />
+<div className="w-full max-w-[300px] overflow-hidden rounded-3xl border border-amber-400/25 bg-[#071024] p-2 shadow-xl">
+            <img
+              src="/aura-logo.jpg"
+              alt="Aura Daily Trivia"
+              className="aspect-square w-full rounded-2xl object-cover"
+            />
+          </div>
           <h1 className="mt-4 text-3xl font-bold tracking-wide text-amber-300">
             Aura Daily Trivia
           </h1>
