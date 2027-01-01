@@ -147,34 +147,64 @@ const loadTrivia = async (uid: string) => {
   setError(null);
 
   try {
-    // 1) Si tus preguntas estaban en un arreglo local/constante (ej. DAILY_QUESTIONS), úsalo aquí:
     const normalized = DAILY_QUESTIONS;
     setQuestions(normalized);
 
-    // 2) Reclamos del día actual en Supabase
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const validIds = new Set(normalized.map((q) => q.id));
+    const questionMap = new Map(normalized.map((q) => [q.id, q]));
+
+    // Ventana de las últimas 36 horas para evitar cortes por huso horario UTC
+    const sinceIso = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+
     const { data: claimsData, error: claimsError } = await supabase
       .from("daily_question_claims")
-      .select("*")
+      .select("question_id, claimed_at")
       .eq("user_id", uid)
-      .gte("claimed_at", `${todayStr}T00:00:00.000Z`);
+      .gte("claimed_at", sinceIso)
+      .order("claimed_at", { ascending: true });
 
     if (claimsError) throw claimsError;
 
     const rows = Array.isArray(claimsData) ? claimsData : [];
-    const ids = rows
-      .map((r: any) => r.question_id)
-      .filter((id: any) => id !== null && id !== undefined);
 
-    const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
-    const totalReward = rows.reduce(
-      (acc: number, r: any) => acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
-      0
+    // Deduplica solo IDs reales de la trivia (descarta 0000...0000 y huérfanos)
+    const uniqueClaimedIds = Array.from(
+      new Set(
+        rows
+          .map((r: any) => String(r.question_id ?? "").trim())
+          .filter((id: string) => validIds.has(id))
+      )
     );
 
-    const nextIdx = normalized.findIndex((q: any) => !ids.includes(q.id));
+    // Si en la tabla existen columnas is_correct / reward_usdt las usa; si no, calcula desde DAILY_QUESTIONS
+    let correct = 0;
+    let totalReward = 0;
 
-    setAnsweredIds(ids);
+    for (const id of uniqueClaimedIds) {
+      const q = questionMap.get(id);
+      const matchingRow = rows.find((r: any) => String(r.question_id) === id) as any;
+
+      const rowCorrect =
+        typeof matchingRow?.is_correct === "boolean"
+          ? matchingRow.is_correct
+          : true;
+
+      const rowReward =
+        matchingRow?.reward_earned !== undefined && matchingRow?.reward_earned !== null
+          ? Number(matchingRow.reward_earned)
+          : matchingRow?.reward_usdt !== undefined && matchingRow?.reward_usdt !== null
+            ? Number(matchingRow.reward_usdt)
+            : Number(q?.reward_usdt ?? 0.01);
+
+      if (rowCorrect) {
+        correct += 1;
+        totalReward += Number.isFinite(rowReward) ? rowReward : 0;
+      }
+    }
+
+    const nextIdx = normalized.findIndex((q) => !uniqueClaimedIds.includes(q.id));
+
+    setAnsweredIds(uniqueClaimedIds);
     setCorrectCount(correct);
     setEarnedUsdt(Number(totalReward.toFixed(4)));
     setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
@@ -290,7 +320,16 @@ const handleAnswerQuestion = async () => {
 
     const reward = isCorrect ? Number(currentQuestion.reward_usdt ?? 0.01) : 0;
 
-    const { error: insertError } = await supabase
+  if (
+    !currentQuestion.id ||
+    currentQuestion.id === "00000000-0000-0000-0000-000000000000"
+  ) {
+    setError("ID de pregunta inválido. Recarga la trivia.");
+    setSavingAnswer(false);
+    return;
+  }
+
+  const { error: insertError } = await supabase
       .from("daily_question_claims")
       .insert({
         user_id: userId,
