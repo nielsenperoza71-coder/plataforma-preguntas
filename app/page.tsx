@@ -329,21 +329,19 @@ const handleAnswerQuestion = async () => {
       <div className="mx-auto w-full max-w-2xl space-y-6">
 {!userId ? (
         <div className="mx-auto w-full max-w-md space-y-6">
-          <div className="overflow-hidden rounded-3xl border border-slate-800/80 bg-[#060d1f] shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
-            <img
-              src="/aura-logo.jpg"
-              alt="Aura Daily Trivia"
-              className="block w-full max-h-[420px] object-cover object-center"
-            />
-          </div>
-          <header className="text-center">
-            <h1 className="text-3xl font-bold tracking-wide text-amber-300">
-              Aura Daily Trivia
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
-            </p>
-          </header>
+<div className="mb-6 flex flex-col items-center justify-center text-center">
+          <img
+            src="/aura-logo.jpg"
+            alt="Aura Daily Trivia"
+            className="h-24 w-24 rounded-2xl object-contain shadow-lg ring-1 ring-amber-400/20"
+          />
+          <h1 className="mt-4 text-3xl font-bold tracking-wide text-amber-300">
+            Aura Daily Trivia
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Responde tus preguntas diarias y gestiona tu cartera USDT (Ethereum ERC-20).
+          </p>
+        </div>
         </div>
       ) : (
         <header className="text-center">
