@@ -71,99 +71,55 @@ const syncTriviaStatsFromDb = async (uid: string) => {
   };
   const getTodayStr = () => new Date().toISOString().slice(0, 10);
 
-  const loadTrivia = async (uid: string, userMail: string | null) => {
-    setLoadingTrivia(true);
-    setError(null);
-    try {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("is_admin")
-        .eq("id", uid)
-        .maybeSingle();
+const loadTrivia = async (uid: string) => {
+  setLoadingTrivia(true);
+  setError(null);
 
-      setIsAdmin(
-        Boolean(profile?.is_admin) ||
-          userMail === "nielsenperoza71@gmail.com"
-      );
+  try {
+    const { data: questionsData, error: questionsError } = await supabase
+      .from("questions")
+      .select("*")
+      .order("id", { ascending: true });
 
-      const today = getTodayStr();
+    if (questionsError) throw questionsError;
 
-      const { data: qData, error: qError } = await supabase
-        .from("daily_questions")
-        .select(
-          "id, question_date, question_text, option_a, option_b, option_c, correct_option, reward_usdt"
-        )
-        .order("question_date", { ascending: true })
-        .order("id", { ascending: true })
-        .limit(DAILY_LIMIT);
+    const normalized = Array.isArray(questionsData) ? questionsData : [];
+    setQuestions(normalized);
 
-      if (qError) {
-        console.error("Error cargando daily_questions:", qError);
-        setQuestions([]);
-        setTotalQuestions(0);
-        setError(qError.message);
-        return;
-      }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const { data: claimsData, error: claimsError } = await supabase
+      .from("daily_question_claims")
+      .select("question_id, is_correct, reward_earned, reward_usdt, claimed_at")
+      .eq("user_id", uid)
+      .gte("claimed_at", `${todayStr}T00:00:00.000Z`);
 
-      const normalized: Question[] = (qData ?? []).map((q: any) => ({
-        id: String(q.id),
-        question_text: String(q.question_text ?? ""),
-        options: [q.option_a, q.option_b, q.option_c]
-          .filter((opt) => opt !== null && opt !== undefined)
-          .map((opt) => String(opt)),
-        correct_option: String(q.correct_option ?? "").trim().toUpperCase(),
-        reward_usdt: Number(q.reward_usdt ?? 0),
-      }));
+    if (claimsError) throw claimsError;
 
-      setQuestions(normalized);
-      setTotalQuestions(normalized.length || DAILY_LIMIT);
+    const rows = Array.isArray(claimsData) ? claimsData : [];
+    const ids = rows
+      .map((r: any) => r.question_id)
+      .filter((id: any) => id !== null && id !== undefined);
 
-      const { data: answersData, error: answersError } = await supabase
-        .from("user_answers")
-        .select("*")
-        .eq("user_id", uid)
-        .eq("answer_date", today);
+    const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
+    const totalReward = rows.reduce(
+      (acc: number, r: any) => acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
+      0
+    );
 
-      if (answersError) {
-        console.error("Error cargando user_answers:", answersError);
-        setAnsweredIds([]);
-        setCorrectCount(0);
-        setEarnedUsdt(0);
-        setCurrentIndex(0);
-      } else {
-        const rows = answersData ?? [];
-if (rows.length > 0) {
-  const validIds = new Set(normalized.map((q) => q.id));
-  const ids = Array.from(
-    new Set(
-      rows
-        .map((r: any) => String(r.question_id))
-        .filter((id: string) => validIds.has(id))
-    )
-  );
-  const correct = rows.filter((r: any) => Boolean(r.is_correct)).length;
-  const totalReward = rows.reduce(
-    (acc: number, r: any) =>
-      acc + Number(r.reward_earned ?? r.reward_usdt ?? 0),
-    0
-  );
+    const nextIdx = normalized.findIndex((q: any) => !ids.includes(q.id));
 
-  setAnsweredIds(ids);
-  setCorrectCount(correct);
-  setEarnedUsdt(Number(totalReward.toFixed(4)));
-
-  const nextIdx = normalized.findIndex((q) => !ids.includes(q.id));
-  setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
-}
-      }
-      setSelectedOption(null);
-    } catch (err: any) {
-      console.error("Error en loadTrivia:", err);
-      setError(err?.message ?? "No se pudieron cargar las preguntas.");
-    } finally {
-      setLoadingTrivia(false);
-    }
-  };
+    setAnsweredIds(ids);
+    setCorrectCount(correct);
+    setEarnedUsdt(Number(totalReward.toFixed(4)));
+    setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
+    setSelectedOption(null);
+  } catch (err: any) {
+    console.error("Error en loadTrivia:", err);
+    setError(err?.message ?? "No se pudieron cargar las preguntas.");
+  } finally {
+    setLoadingTrivia(false);
+  }
+};
 
   useEffect(() => {
     let mounted = true;
@@ -174,8 +130,10 @@ if (rows.length > 0) {
       const mail = data.session?.user?.email ?? null;
       setUserId(uid);
       setUserEmail(mail);
-      setLoading(false);
-      if (uid) await loadTrivia(uid, mail);
+setLoading(false);
+    if (uid) {
+      await loadTrivia(uid);
+    }
     };
     init();
 
@@ -187,7 +145,7 @@ if (rows.length > 0) {
         setUserId(uid);
         setUserEmail(mail);
         if (uid) {
-          await loadTrivia(uid, mail);
+          await loadTrivia(uid);
         } else {
           setQuestions([]);
           setAnsweredIds([]);
