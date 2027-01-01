@@ -318,16 +318,25 @@ const handleAnswerQuestion = async () => {
       correctRaw.toUpperCase() === chosenLetter ||
       correctRaw.toLowerCase() === chosenText;
 
-    const reward = isCorrect ? Number(currentQuestion.reward_usdt ?? 0.01) : 0;
+const { data: profileData } = await supabase
+        .from("profiles")
+        .select("balance_usdt")
+        .eq("id", userId)
+        .single();
 
-  if (
-    !currentQuestion.id ||
-    currentQuestion.id === "00000000-0000-0000-0000-000000000000"
-  ) {
-    setError("ID de pregunta inválido. Recarga la trivia.");
-    setSavingAnswer(false);
-    return;
-  }
+      const liveBalance = Number(profileData?.balance_usdt ?? 147.09);
+      const reward = isCorrect
+        ? Number((liveBalance * 0.01).toFixed(4))
+        : 0;
+
+      if (
+        !currentQuestion.id ||
+        currentQuestion.id === "00000000-0000-0000-0000-000000000000"
+      ) {
+        setError("ID de pregunta inválido. Recarga la trivia.");
+        setSavingAnswer(false);
+        return;
+      }
 
   const { error: insertError } = await supabase
       .from("daily_question_claims")
