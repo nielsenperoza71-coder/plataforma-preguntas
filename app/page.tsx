@@ -16,7 +16,7 @@ type Question = {
 };
 const DAILY_QUESTIONS: Question[] = [
   {
-    id: "1",
+    id: "00000000-0000-0000-0000-000000000001",
     question_text: "¿Cuántos lados tiene un triángulo equilátero?",
     options: ["2", "3", "4"],
     correct_option: "3",
