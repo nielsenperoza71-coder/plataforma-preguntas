@@ -76,16 +76,11 @@ const loadTrivia = async (uid: string) => {
   setError(null);
 
   try {
-    const { data: questionsData, error: questionsError } = await supabase
-      .from("questions")
-      .select("*")
-      .order("id", { ascending: true });
-
-    if (questionsError) throw questionsError;
-
-    const normalized = Array.isArray(questionsData) ? questionsData : [];
+    // 1) Si tus preguntas estaban en un arreglo local/constante (ej. DAILY_QUESTIONS), úsalo aquí:
+    const normalized: any[] = [];
     setQuestions(normalized);
 
+    // 2) Reclamos del día actual en Supabase
     const todayStr = new Date().toISOString().slice(0, 10);
     const { data: claimsData, error: claimsError } = await supabase
       .from("daily_question_claims")
