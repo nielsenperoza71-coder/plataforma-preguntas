@@ -306,7 +306,12 @@ const handleAnswerQuestion = async () => {
       );
       setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
     } catch (err: any) {
-      setError(err?.message ?? "No se pudo guardar tu respuesta.");
+const msg = err?.message ?? "No se pudo guardar tu respuesta.";
+setError(msg);
+if (msg.toLowerCase().includes("ya reclamaste") || msg.toLowerCase().includes("already claimed")) {
+  setCurrentIndex(questions.length);
+  setSelectedOption(null);
+}
     } finally {
       setSavingAnswer(false);
     }
@@ -480,16 +485,20 @@ const handleAnswerQuestion = async () => {
                       })}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleAnswerQuestion}
-                      disabled={selectedOption === null || savingAnswer}
-                      className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 py-3 text-sm font-bold text-slate-950 transition disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {savingAnswer
-                        ? "Guardando respuesta..."
-                        : "Confirmar respuesta"}
-                    </button>
+{triviaFinished || answeredIds.length >= 10 ? (
+  <div className="rounded-xl border border-amber-400/30 bg-[#071024] p-4 text-center text-sm text-amber-200">
+    ¡Completaste tu trivia de hoy! Vuelve mañana para responder nuevas preguntas.
+  </div>
+) : (
+  <button
+    type="button"
+    onClick={handleAnswerQuestion}
+    disabled={selectedOption === null || savingAnswer}
+    className="w-full rounded-xl bg-amber-400 py-3 font-semibold text-slate-950 disabled:opacity-50"
+  >
+    {savingAnswer ? "Guardando respuesta..." : "Confirmar respuesta"}
+  </button>
+)}
                   </div>
                 ) : (
                   <p className="py-6 text-center text-sm text-slate-400">
