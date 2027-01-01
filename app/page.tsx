@@ -281,11 +281,14 @@ const handleAnswerQuestion = async () => {
   setMessage(null);
 
   try {
-    const chosenOption = currentQuestion.options[selectedOption] ?? "";
+    const chosenLetter = String.fromCharCode(65 + selectedOption); // "A", "B", "C"
+    const chosenText = String(currentQuestion.options[selectedOption] ?? "").trim().toLowerCase();
+    const correctRaw = String(currentQuestion.correct_option ?? "").trim();
     const isCorrect =
-      String(chosenOption).trim().toLowerCase() ===
-      String(currentQuestion.correct_option).trim().toLowerCase();
-    const reward = isCorrect ? Number(currentQuestion.reward_usdt ?? 0) : 0;
+      correctRaw.toUpperCase() === chosenLetter ||
+      correctRaw.toLowerCase() === chosenText;
+
+    const reward = isCorrect ? Number(currentQuestion.reward_usdt ?? 0.01) : 0;
 
     const { error: insertError } = await supabase
       .from("daily_question_claims")
@@ -297,7 +300,7 @@ const handleAnswerQuestion = async () => {
 
     if (insertError) throw insertError;
 
-    const updatedAnswered = [...answeredIds, currentQuestion.id];
+    const updatedAnswered = Array.from(new Set([...answeredIds, currentQuestion.id]));
     const updatedCorrect = isCorrect ? correctCount + 1 : correctCount;
     const updatedEarned = Number((earnedUsdt + reward).toFixed(4));
     const nextIdx = questions.findIndex((q) => !updatedAnswered.includes(q.id));
