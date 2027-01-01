@@ -202,81 +202,60 @@ setLoading(false);
   };
 
 const handleAnswerQuestion = async () => {
-    if (selectedOption === null || savingAnswer || !userId) return;
-    const currentQuestion = questions[currentIndex];
-    if (!currentQuestion) return;
+  if (selectedOption === null || savingAnswer || !userId) return;
+  const currentQuestion = questions[currentIndex];
+  if (!currentQuestion) return;
 
-    if (answeredIds.includes(currentQuestion.id)) {
-      const nextIdx = questions.findIndex((q) => !answeredIds.includes(q.id));
-      setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
-      setSelectedOption(null);
-      return;
-    }
+  if (answeredIds.includes(currentQuestion.id)) {
+    const nextIdx = questions.findIndex((q) => !answeredIds.includes(q.id));
+    setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
+    setSelectedOption(null);
+    return;
+  }
 
-    setSavingAnswer(true);
-    setError(null);
-    setMessage(null);
+  setSavingAnswer(true);
+  setError(null);
+  setMessage(null);
 
-    try {
-      const chosenLetter = String.fromCharCode(65 + selectedOption);
-      const chosenText = currentQuestion.options[selectedOption] ?? "";
-      const correctRaw = currentQuestion.correct_option.trim().toUpperCase();
+  try {
+    const chosenOption = currentQuestion.options[selectedOption] ?? "";
+    const isCorrect =
+      String(chosenOption).trim().toLowerCase() ===
+      String(currentQuestion.correct_option).trim().toLowerCase();
+    const reward = isCorrect ? Number(currentQuestion.reward_usdt ?? 0) : 0;
 
-      const optionToSend =
-        correctRaw === "A" || correctRaw === "B" || correctRaw === "C"
-          ? chosenLetter
-          : chosenText.trim();
+    const { error: insertError } = await supabase
+      .from("daily_question_claims")
+      .insert({
+        user_id: userId,
+        question_id: currentQuestion.id,
+        claimed_at: new Date().toISOString(),
+      });
 
-      const { data: rpcData, error: rpcError } = await supabase.rpc(
-        "claim_daily_question_reward",
-        {
-          p_question_id: currentQuestion.id,
-          p_selected_option: optionToSend,
-        }
-      );
+    if (insertError) throw insertError;
 
-      if (rpcError) {
-        const msg = rpcError.message ?? "No se pudo validar tu respuesta.";
-        if (msg.toLowerCase().includes("incorrecta")) {
-          const updatedAnswered = [...answeredIds, currentQuestion.id];
-          setAnsweredIds(updatedAnswered);
-          setMessage("Respuesta incorrecta.");
-          setSelectedOption(null);
-          const nextIdx = questions.findIndex(
-            (q) => !updatedAnswered.includes(q.id)
-          );
-          setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
-          return;
-        }
-        throw rpcError;
-      }
+    const updatedAnswered = [...answeredIds, currentQuestion.id];
+    const updatedCorrect = isCorrect ? correctCount + 1 : correctCount;
+    const updatedEarned = Number((earnedUsdt + reward).toFixed(4));
+    const nextIdx = questions.findIndex((q) => !updatedAnswered.includes(q.id));
 
-      const reward = Number(
-        rpcData?.reward_usdt ?? currentQuestion.reward_usdt ?? 0
-      );
-      const updatedAnswered = [...answeredIds, currentQuestion.id];
-
-      setAnsweredIds(updatedAnswered);
-      setCorrectCount((c) => c + 1);
-      setEarnedUsdt((prev) => Number((prev + reward).toFixed(4)));
-      setMessage(`¡Respuesta correcta! +${reward.toFixed(2)} USDT`);
-      setSelectedOption(null);
-
-      const nextIdx = questions.findIndex(
-        (q) => !updatedAnswered.includes(q.id)
-      );
-      setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
-    } catch (err: any) {
-const msg = err?.message ?? "No se pudo guardar tu respuesta.";
-setError(msg);
-if (msg.toLowerCase().includes("ya reclamaste") || msg.toLowerCase().includes("already claimed")) {
-  setCurrentIndex(questions.length);
-  setSelectedOption(null);
-}
-    } finally {
-      setSavingAnswer(false);
-    }
-  };
+    setAnsweredIds(updatedAnswered);
+    setCorrectCount(updatedCorrect);
+    setEarnedUsdt(updatedEarned);
+    setCurrentIndex(nextIdx === -1 ? questions.length : nextIdx);
+    setSelectedOption(null);
+    setMessage(
+      isCorrect
+        ? "¡Respuesta correcta! Recompensa registrada."
+        : "Respuesta guardada. ¡Sigue con la siguiente!"
+    );
+  } catch (err: any) {
+    console.error("Error en handleAnswerQuestion:", err);
+    setError(err?.message ?? "No se pudo guardar tu respuesta.");
+  } finally {
+    setSavingAnswer(false);
+  }
+};
 
   if (loading) {
     return (
