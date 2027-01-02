@@ -207,7 +207,10 @@ const loadTrivia = async (uid: string) => {
 
     setAnsweredIds(uniqueClaimedIds);
     setCorrectCount(correct);
-    setEarnedUsdt(Number(totalReward.toFixed(4)));
+    const rewardPerCorrect = Number((147.09 * 0.01).toFixed(4));
+const minExpectedReward = Number((correct * rewardPerCorrect).toFixed(4));
+const finalLoadReward = Math.max(Number(totalReward.toFixed(4)), minExpectedReward);
+setEarnedUsdt((prev) => Math.max(prev, finalLoadReward));
     setCurrentIndex(nextIdx === -1 ? normalized.length : nextIdx);
     setSelectedOption(null);
   } catch (err: any) {
