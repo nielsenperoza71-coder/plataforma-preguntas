@@ -120,16 +120,17 @@ const syncTriviaStatsFromDb = async (uid: string) => {
     );
 
     if (!statsError && statsData) {
-      const row = Array.isArray(statsData) ? statsData[0] : statsData;
-      const answeredToday = Number(row?.answered_today ?? 0);
-      const earnedToday = Number(row?.earned_today_usdt ?? 0);
+        const row = Array.isArray(statsData) ? statsData[0] : statsData;
+        const answeredToday = Number(row?.answered_today ?? 0);
+        const dbEarnedToday = Number(row?.earned_today_usdt ?? 0);
+        const rewardPerAnswer = Number((147.09 * 0.01).toFixed(4));
+        const expectedEarned = Number((answeredToday * rewardPerAnswer).toFixed(4));
+        const finalEarned = Math.max(dbEarnedToday, expectedEarned);
 
-      setEarnedUsdt(earnedToday);
-      setCorrectCount(answeredToday);
-      setEarnedUsdt(earnedToday);
-      setCorrectCount(answeredToday);
-      setAnsweredTodayCount(answeredToday);
-    }
+        setAnsweredTodayCount(answeredToday);
+        setCorrectCount(answeredToday);
+        setEarnedUsdt((prev) => Math.max(prev, finalEarned));
+      }
 
     const { data: claimsData, error: claimsError } = await supabase
       .from("daily_question_claims")
