@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import WalletModule from "@/components/walletmodule";
@@ -297,7 +297,30 @@ setLoading(false);
     setError(null);
     setMessage(null);
   };
+const claimedPayoutThisSessionRef = useRef(false);
 
+ const triggerDailyPayoutIfComplete = async (totalAnsweredCount: number) => {
+  if (totalAnsweredCount < 10 || claimedPayoutThisSessionRef.current) return;
+  claimedPayoutThisSessionRef.current = true;
+
+  const { data, error: payoutError } = await supabase.rpc("claim_my_daily_trivia_payout");
+  if (payoutError) {
+    claimedPayoutThisSessionRef.current = false;
+    setError(payoutError.message);
+    return;
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  const credited = Number(row?.credited_usdt ?? 0);
+
+  if (row?.already_claimed) {
+    setMessage("Trivia completada. La recompensa de hoy ya estaba acreditada en tu cartera.");
+  } else {
+    setMessage(
+      `¡Completaste las 10 preguntas! Se sumaron ${credited.toFixed(2)} USDT a tu cartera.`
+    );
+  }
+};
 const handleAnswerQuestion = async () => {
   if (selectedOption === null || savingAnswer || !userId) return;
   const currentQuestion = questions[currentIndex];
